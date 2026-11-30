@@ -97,6 +97,11 @@ description = "Install pinned Herdr plugins"
 dir = "~"
 run = "ruby \"$HOME/bin/herdr-plugins-apply\""
 
+[tasks."herdr:mods"]
+description = "Install npm dependencies for the Herdr Summary mod renderer"
+dir = "~"
+run = 'd="$HOME/.config/herdr-app/mods/summary/render"; if [ -f "$d/package-lock.json" ]; then npm ci --prefix "$d" --no-audit --no-fund; else echo "Herdr Summary mod is not deployed; skipping"; fi'
+
 [bootstrap.repos]
 "~/ghq/github.com/asonas/nastack" = { url = "https://github.com/asonas/nastack.git" }
 
@@ -111,7 +116,7 @@ dir = "~"
 run = 'uv run --no-project --python 3.13 python "$HOME/ghq/github.com/asonas/nastack/bootstrap.py" --check'
 
 [tasks.bootstrap]
-run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "nastack:setup" }]
+run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "herdr:mods" }, { task = "nastack:setup" }]
 run_windows = [{ task = "agents:install" }]
 
 # Track authored sources only. Generated agent outputs and mixed-state
@@ -130,6 +135,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/ghostty" = { mode = "track", variants = [{ os = "macos" }, { profile = "desktop" }] }
 "~/.config/herdr-app/keys.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/layouts/asonas.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/layouts/asonas.svg" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/agent-tree/main.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/agent-tree/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/focus-attention/main.js" = { mode = "track", variants = [{ os = "macos" }] }
@@ -143,6 +149,20 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/herdr-app/mods/my-prs/refresh.svg" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/my-prs/snooze.svg" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/my-prs/unsnooze.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-tabs/main.js" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-tabs/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-tabs/win-close.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-tabs/win-max.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-tabs/win-min.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-tabs/win-restore.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/main.js" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/compose.mjs" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/package-lock.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/package.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/render-mermaid.mjs" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/summarize.sh" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/summary.svg" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/settings.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/themes/tokyo-night.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr/attention-view/apply.py" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
