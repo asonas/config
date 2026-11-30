@@ -1,32 +1,50 @@
 #!/usr/bin/env ruby
 require 'json'
 require 'open3'
+require 'rbconfig'
 
-PLUGIN_ID = 'shibayu36.equalize-panes'
-PLUGIN_SOURCE = 'shibayu36/herdr-equalize-panes'
-PLUGIN_COMMIT = '0c1d940e9af09c632a48a5b179753ef25056ff13'
+PLUGINS = [
+  {
+    id: 'shibayu36.equalize-panes',
+    source: 'shibayu36/herdr-equalize-panes',
+    commit: '0c1d940e9af09c632a48a5b179753ef25056ff13'
+  },
+  {
+    id: 'asonas.input-source-router',
+    source: 'asonas/herdr-input-source-router',
+    # v0.2.0
+    commit: '7aaf7d82604d8ef48e1136fc4043781338f2308b',
+    platforms: %w[macos]
+  }
+].freeze
 
 if ENV['MISE_ENV'] == 'headless'
   puts "Skipping Herdr plugins for the headless profile"
   exit
 end
 
-begin
-  output, status = Open3.capture2e('herdr', 'plugin', 'list', '--plugin', PLUGIN_ID, '--json')
-rescue Errno::ENOENT
-  abort 'Herdr must be installed before applying Herdr plugins'
-end
-abort output unless status.success?
+platform = RbConfig::CONFIG['host_os'].include?('darwin') ? 'macos' : 'linux'
 
-plugin = JSON.parse(output).dig('result', 'plugins', 0)
-if plugin&.dig('source', 'resolved_commit') == PLUGIN_COMMIT
-  if plugin['enabled']
-    puts "Herdr plugin #{PLUGIN_ID} is already at #{PLUGIN_COMMIT}"
-  else
-    system('herdr', 'plugin', 'enable', PLUGIN_ID) || abort("Failed to enable #{PLUGIN_ID}")
+PLUGINS.each do |spec|
+  next if spec[:platforms] && !spec[:platforms].include?(platform)
+
+  begin
+    output, status = Open3.capture2e('herdr', 'plugin', 'list', '--plugin', spec[:id], '--json')
+  rescue Errno::ENOENT
+    abort 'Herdr must be installed before applying Herdr plugins'
   end
-  exit
-end
+  abort output unless status.success?
 
-system('herdr', 'plugin', 'install', PLUGIN_SOURCE, '--ref', PLUGIN_COMMIT, '--yes') ||
-  abort("Failed to install #{PLUGIN_ID}")
+  plugin = JSON.parse(output).dig('result', 'plugins', 0)
+  if plugin&.dig('source', 'resolved_commit') == spec[:commit]
+    if plugin['enabled']
+      puts "Herdr plugin #{spec[:id]} is already at #{spec[:commit]}"
+    else
+      system('herdr', 'plugin', 'enable', spec[:id]) || abort("Failed to enable #{spec[:id]}")
+    end
+    next
+  end
+
+  system('herdr', 'plugin', 'install', spec[:source], '--ref', spec[:commit], '--yes') ||
+    abort("Failed to install #{spec[:id]}")
+end
