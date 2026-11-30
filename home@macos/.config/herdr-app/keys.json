@@ -3,6 +3,7 @@
     "cmd-q": "app.quit",
     "cmd-h": "app.hide",
     "cmd-alt-h": "app.hide_others",
+    "cmd-m": "window.minimize",
     "cmd-t": "tab.new",
     "cmd-w": "tab.close",
     "ctrl-tab": "tab.next",
@@ -56,14 +57,11 @@
     "ctrl-6": "space.select:6",
     "ctrl-7": "space.select:7",
     "ctrl-8": "space.select:8",
-    "ctrl-9": "space.select:9",
-    "cmd-shift-j": "space.next",
-    "cmd-shift-k": "space.prev",
-    "cmd-shift-n": "space.new",
-    "cmd-shift-u": "mod.open:focus-attention",
-    "ctrl-j": "mod.open:legacy-prefix"
+    "ctrl-9": "space.select:9"
   },
   "terminal": {
+    "cmd-f": "terminal.search",
+    "cmd-a": "terminal.select_all",
     "cmd-c": "terminal.copy",
     "cmd-v": "terminal.paste",
     "ctrl-v": "terminal.paste_image",

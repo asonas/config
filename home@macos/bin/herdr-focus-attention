@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# Use the app's attention navigation, including agents on other machines.
-set -euo pipefail
-exec herdr-app do mod.open --name focus-attention
