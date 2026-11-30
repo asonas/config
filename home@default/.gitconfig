@@ -84,7 +84,7 @@
 	basedir = .worktrees
 [credential "https://github.com"]
 	helper = 
-	helper = !/Users/asonas/.local/share/mise/installs/github-cli-cli/latest/bin/gh auth git-credential
+	helper = !\"$HOME/.local/share/mise/installs/github-cli-cli/latest/bin/gh\" auth git-credential
 [credential "https://gist.github.com"]
 	helper = 
-	helper = !/Users/asonas/.local/share/mise/installs/github-cli-cli/latest/bin/gh auth git-credential
+	helper = !\"$HOME/.local/share/mise/installs/github-cli-cli/latest/bin/gh\" auth git-credential
