@@ -15,6 +15,10 @@ PLUGINS = [
     # v0.2.0
     commit: '7aaf7d82604d8ef48e1136fc4043781338f2308b',
     platforms: %w[macos]
+  },
+  {
+    id: 'asonas.attention-view',
+    path: File.expand_path('~/.config/herdr/attention-view')
   }
 ].freeze
 
@@ -36,6 +40,22 @@ PLUGINS.each do |spec|
   abort output unless status.success?
 
   plugin = JSON.parse(output).dig('result', 'plugins', 0)
+
+  if spec[:path]
+    if plugin.nil?
+      unless File.exist?(File.join(spec[:path], 'herdr-plugin.toml'))
+        warn "Skipping #{spec[:id]}: #{spec[:path]} is not deployed"
+        next
+      end
+      system('herdr', 'plugin', 'link', spec[:path], '--enabled') || abort("Failed to link #{spec[:id]}")
+    elsif plugin['enabled']
+      puts "Herdr plugin #{spec[:id]} is already linked"
+    else
+      system('herdr', 'plugin', 'enable', spec[:id]) || abort("Failed to enable #{spec[:id]}")
+    end
+    next
+  end
+
   if plugin&.dig('source', 'resolved_commit') == spec[:commit]
     if plugin['enabled']
       puts "Herdr plugin #{spec[:id]} is already at #{spec[:commit]}"
