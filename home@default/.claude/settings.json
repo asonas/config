@@ -122,9 +122,10 @@
     },
     "asonas-skills": {
       "source": {
-        "source": "directory",
-        "path": "/Users/asonas/ghq/github.com/asonas/skills"
-      }
+        "source": "github",
+        "repo": "asonas/skills"
+      },
+      "autoUpdate": true
     }
   },
   "effortLevel": "medium",
