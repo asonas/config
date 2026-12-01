@@ -1,5 +1,6 @@
 // 右パネルの Summary。アクティブな Pane を見張り、切り替えたときとエージェントのターンが
-// 終わったときに summarize.sh（haiku）を走らせ、書き出された current.md をここで描く。
+// 終わったときに summarize.sh（要約役は haiku）を走らせ、書き出された current.md をここで描く。
+// 出るのは目的、決めること、いま、方針、判断、作業の流れ。組み立ては render/panel.mjs。
 // 文字の大きさを列ごとに変えられるよう、ターミナルではなく Mod 自身が Markdown を描く。
 
 import { View, div, image } from "gpui-kit";
@@ -157,10 +158,12 @@ export default class Summary extends View {
           .child(this.plain(m[2])));
       } else if ((m = line.match(/^\s*([-*]|\d+\.)\s+(.*)/))) {
         flush();
-        const mark = /\d/.test(m[1]) ? m[1] : "•";
+        // 「★ 」は推奨の選択肢、「[AI] 」は頼まれずに AI が決めた判断（render/panel.mjs が付ける）。
+        const flag = m[2].match(/^(★|\[AI\])\s+(.*)/);
+        const mark = flag ? flag[1].replace(/[\[\]]/g, "") : /\d/.test(m[1]) ? m[1] : "•";
         out.push(h_flex().items_start().gap(s * 0.5).text_size(s)
-          .child(div().flex_none().min_w(s * 1.1).text_color(th.accent).child(mark))
-          .child(div().flex_1().min_w(0).text_color(th.foreground).child(this.plain(m[2]))));
+          .child(div().flex_none().min_w(s * 1.1).text_color(flag ? th.ansi3 : th.accent).when(Boolean(flag), (el) => el.font_bold()).child(mark))
+          .child(div().flex_1().min_w(0).text_color(th.foreground).child(this.plain(flag ? flag[2] : m[2]))));
       } else if ((m = line.match(/^!\[([^\]]*)\]\(([^)]+)\)/))) {
         flush();
         const pic = this.picture(m[1], m[2], key);
