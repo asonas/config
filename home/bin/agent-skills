@@ -133,44 +133,17 @@ def prune_empty_dirs(dir)
   end
 end
 
-# Claude Code reads the asonas plugin in place from this checkout, declared as
-# a directory marketplace in settings.json. `claude plugin marketplace update`
-# could leave an old copy behind, so updating is a git pull here.
-SKILLS_CHECKOUT = File.join(HOME, 'ghq/github.com/asonas/skills')
-CLAUDE_SETTINGS = File.join(HOME, '.claude/settings.json')
-
-def checkout(update:)
-  unless Dir.exist?(File.join(SKILLS_CHECKOUT, '.git'))
-    FileUtils.mkdir_p(File.dirname(SKILLS_CHECKOUT))
-    return run!('git', 'clone', "https://github.com/#{MARKETPLACE[:source]}.git", SKILLS_CHECKOUT)
-  end
-  return unless update
-
-  branch = capture('git', '-C', SKILLS_CHECKOUT, 'branch', '--show-current').strip
-  dirty = !capture('git', '-C', SKILLS_CHECKOUT, 'status', '--porcelain', '--untracked-files=no').strip.empty?
-  if branch != 'main' || dirty
-    return puts("Skipped git pull in #{SKILLS_CHECKOUT}: on #{branch.empty? ? 'a detached HEAD' : branch}" \
-                "#{dirty ? ' with local changes' : ''}")
-  end
-
-  run!('git', '-C', SKILLS_CHECKOUT, 'pull', '--ff-only', '--quiet')
-end
-
-def claude_plugin
-  settings = File.exist?(CLAUDE_SETTINGS) ? JSON.parse(File.read(CLAUDE_SETTINGS)) : {}
-  wanted = { 'source' => { 'source' => 'directory', 'path' => SKILLS_CHECKOUT } }
-  return if settings.dig('extraKnownMarketplaces', MARKETPLACE[:name]) == wanted &&
-            settings.dig('enabledPlugins', MARKETPLACE[:plugin]) == true
-
-  (settings['extraKnownMarketplaces'] ||= {})[MARKETPLACE[:name]] = wanted
-  (settings['enabledPlugins'] ||= {})[MARKETPLACE[:plugin]] = true
-  replace_file(CLAUDE_SETTINGS, JSON.pretty_generate(settings) + "\n")
-  puts "Claude Code reads #{MARKETPLACE[:plugin]} from #{SKILLS_CHECKOUT}"
-end
-
 def plugins(update:)
-  checkout(update: update)
-  claude_plugin
+  claude_markets = capture('claude', 'plugin', 'marketplace', 'list')
+  run!('claude', 'plugin', 'marketplace', 'add', MARKETPLACE[:source]) unless claude_markets.include?(MARKETPLACE[:name])
+  if capture('claude', 'plugin', 'list').include?(MARKETPLACE[:plugin])
+    if update
+      run!('claude', 'plugin', 'marketplace', 'update', MARKETPLACE[:name])
+      run!('claude', 'plugin', 'update', MARKETPLACE[:plugin])
+    end
+  else
+    run!('claude', 'plugin', 'install', MARKETPLACE[:plugin])
+  end
 
   codex_markets = capture('codex', 'plugin', 'marketplace', 'list')
   if codex_markets.include?(MARKETPLACE[:name])
@@ -183,17 +156,21 @@ def plugins(update:)
 end
 
 # Shell commands for scripts in the asonas plugin, so that shells outside an
-# agent (Muse over SSH, other panes) can call them from the same checkout
-# Claude Code reads.
+# agent (Muse over SSH, other panes) can call them. The plugin cache path
+# changes with every update, so each wrapper looks it up when it runs and
+# keeps working after Claude updates the plugin in the background.
 PLUGIN_COMMANDS = { 'yarukoto' => 'skills/yarukoto/scripts/yarukoto' }.freeze
 
 PLUGIN_COMMAND_TEMPLATE = <<~'SH'
   #!/bin/bash
-  # Written by ~/bin/agent-skills. Runs %<name>s from the asonas/skills checkout.
+  # Written by ~/bin/agent-skills. Runs %<name>s from the installed asonas plugin.
   set -euo pipefail
-  target='%<target>s'
-  if [ ! -x "$target" ]; then
-    echo "%<name>s: $target not found; run: mise run agents:update" >&2
+  export PATH="$HOME/.local/share/mise/shims:$PATH"
+  dir="$(ruby -rjson -e 'e = JSON.parse(File.read(ARGV[0])).dig("plugins", ARGV[1], 0); puts e["installPath"] if e' \
+    "$HOME/.claude/plugins/installed_plugins.json" '%<plugin>s' 2>/dev/null || true)"
+  target="$dir/%<script>s"
+  if [ -z "$dir" ] || [ ! -x "$target" ]; then
+    echo "%<name>s: not found in the installed asonas plugin; run: mise run agents:update" >&2
     exit 1
   fi
   exec "$target" "$@"
@@ -204,7 +181,7 @@ def commands
 
   PLUGIN_COMMANDS.each do |name, script|
     path = File.join(HOME, '.local/bin', name)
-    replace_file(path, format(PLUGIN_COMMAND_TEMPLATE, name: name, target: File.join(SKILLS_CHECKOUT, script)))
+    replace_file(path, format(PLUGIN_COMMAND_TEMPLATE, name: name, plugin: MARKETPLACE[:plugin], script: script))
     File.chmod(0o755, path)
     puts "Command written: #{path}"
   end
