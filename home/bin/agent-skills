@@ -155,6 +155,38 @@ def plugins(update:)
   run!('codex', 'plugin', 'add', MARKETPLACE[:plugin])
 end
 
+# Shell commands for scripts in the asonas plugin, so that shells outside an
+# agent (Muse over SSH, other panes) can call them. The plugin cache path
+# changes with every update, so each wrapper looks it up when it runs and
+# keeps working after Claude updates the plugin in the background.
+PLUGIN_COMMANDS = { 'yarukoto' => 'skills/yarukoto/scripts/yarukoto' }.freeze
+
+PLUGIN_COMMAND_TEMPLATE = <<~'SH'
+  #!/bin/bash
+  # Written by ~/bin/agent-skills. Runs %<name>s from the installed asonas plugin.
+  set -euo pipefail
+  export PATH="$HOME/.local/share/mise/shims:$PATH"
+  dir="$(ruby -rjson -e 'e = JSON.parse(File.read(ARGV[0])).dig("plugins", ARGV[1], 0); puts e["installPath"] if e' \
+    "$HOME/.claude/plugins/installed_plugins.json" '%<plugin>s' 2>/dev/null || true)"
+  target="$dir/%<script>s"
+  if [ -z "$dir" ] || [ ! -x "$target" ]; then
+    echo "%<name>s: not found in the installed asonas plugin; run: mise run agents:update" >&2
+    exit 1
+  fi
+  exec "$target" "$@"
+SH
+
+def commands
+  return puts('Plugin commands are not written on Windows') if WINDOWS
+
+  PLUGIN_COMMANDS.each do |name, script|
+    path = File.join(HOME, '.local/bin', name)
+    replace_file(path, format(PLUGIN_COMMAND_TEMPLATE, name: name, plugin: MARKETPLACE[:plugin], script: script))
+    File.chmod(0o755, path)
+    puts "Command written: #{path}"
+  end
+end
+
 NPX_ENV = { 'DISABLE_TELEMETRY' => '1' }.freeze
 
 def third_party(only: nil)
