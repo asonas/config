@@ -209,17 +209,20 @@ when 'rules' then rules
 when 'retire' then retire
 when 'third-party' then third_party(only: ARGV.first)
 when 'gists' then gists
+when 'commands' then commands
 when 'install'
   retire
   rules
   plugins(update: false)
+  commands
   third_party
   gists
 when 'update'
   plugins(update: true)
+  commands
   run!('npx', '--yes', 'skills', 'update', '--global', '--yes', env: NPX_ENV)
   gists
   rules
 else
-  abort 'usage: agent-skills rules|retire|third-party [repo]|gists|install|update'
+  abort 'usage: agent-skills rules|retire|third-party [repo]|gists|commands|install|update'
 end
