@@ -576,6 +576,34 @@
       ]
     },
     {
+      "path": "home/.config/herdr-app/mods/summary/render/panel.mjs",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [
+            "macos"
+          ],
+          "profile": null,
+          "default": false
+        }
+      ]
+    },
+    {
+      "path": "home/.config/herdr-app/mods/summary/render/panel.test.mjs",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [
+            "macos"
+          ],
+          "profile": null,
+          "default": false
+        }
+      ]
+    },
+    {
       "path": "home/.config/herdr-app/mods/summary/render/render-mermaid.mjs",
       "autosave": true,
       "encrypt": false,

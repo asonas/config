@@ -151,6 +151,8 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/herdr-app/mods/summary/render/compose.mjs" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/render/package-lock.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/render/package.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/panel.mjs" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/panel.test.mjs" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/render/render-mermaid.mjs" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/summarize.sh" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/summary.svg" = { mode = "track", variants = [{ os = "macos" }] }
