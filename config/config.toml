@@ -106,21 +106,8 @@ description = "Install npm dependencies for the Herdr Summary mod renderer"
 dir = "~"
 run = 'd="$HOME/.config/herdr-app/mods/summary/render"; if [ -f "$d/package-lock.json" ]; then npm ci --prefix "$d" --no-audit --no-fund; else echo "Herdr Summary mod is not deployed; skipping"; fi'
 
-[bootstrap.repos]
-"~/ghq/github.com/asonas/nastack" = { url = "https://github.com/asonas/nastack.git" }
-
-[tasks."nastack:setup"]
-description = "Deploy nastack entry points and report missing Bot credentials"
-dir = "~"
-run = 'uv run --no-project --python 3.13 python "$HOME/ghq/github.com/asonas/nastack/bootstrap.py"'
-
-[tasks."nastack:check"]
-description = "Check local nastack Bot configuration without accessing APIs"
-dir = "~"
-run = 'uv run --no-project --python 3.13 python "$HOME/ghq/github.com/asonas/nastack/bootstrap.py" --check'
-
 [tasks.bootstrap]
-run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "herdr:mods" }, { task = "nastack:setup" }]
+run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "herdr:mods" }]
 run_windows = [{ task = "agents:install" }]
 
 # Track authored sources only. Generated agent outputs and mixed-state
@@ -176,7 +163,6 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/hypr/bindings.lua" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.config/karabiner" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/mise/config.toml" = { mode = "track" }
-"~/.config/nastack/bootstrap.toml" = { mode = "track", variants = [{ os = "macos" }, { os = "linux" }] }
 "~/.config/nvim" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/peco" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/qmd/index.yml" = { mode = "track", variants = [{ os = "linux" }, { os = "macos" }] }
