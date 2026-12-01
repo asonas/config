@@ -206,6 +206,8 @@ run_windows = [{ task = "agents:install" }]
 
 [history]
 exclude = ["~/.config/nvim/.netrwhist", "~/.config/nvim/lua/plugins/theme.lua", "~/.config/karabiner/automatic_backups/**"]
+# A Keychain lookup command in ~/.gitconfig, not a token value.
+allow_secret_values = ["!security find-internet-password -a asonas -s github.com -l 'ghi token' -w"]
 
 # The scheduler is opt-in per machine; setup is deliberately not a bootstrap dependency.
 [tasks."daily:setup"]
