@@ -31,6 +31,10 @@ minimum_release_age_excludes = ["codex", "claude"]
 [settings.tool_update]
 global_auto = true
 
+[settings.history]
+# A Keychain lookup command in ~/.gitconfig, not a token value.
+allow_secret_values = ["!security find-internet-password -a asonas -s github.com -l 'ghi token' -w"]
+
 [bootstrap.services.mise-history]
 builtin = "history-watch"
 
