@@ -15,6 +15,11 @@ INSTRUCTIONS = File.join(HOME, '.apm/instructions')
 CODEX_INSTRUCTIONS = File.join(HOME, '.apm/codex-instructions')
 
 MARKETPLACE = { source: 'asonas/skills', name: 'asonas-skills', plugin: 'asonas@asonas-skills' }.freeze
+# Obsidian's official skills (Markdown, Bases, Canvas, CLI, Headless, Defuddle, Knap).
+# Vault-specific rules stay in the asonas plugin's obsidian-vault skill.
+OBSIDIAN_MARKETPLACE = { source: 'obsidianmd/obsidian-skills', name: 'obsidian-skills',
+                         plugin: 'obsidian@obsidian-skills' }.freeze
+PLUGIN_MARKETPLACES = [MARKETPLACE, OBSIDIAN_MARKETPLACE].freeze
 
 # `npx skills add` arguments. Skills already provided by a Claude plugin
 # (statechart comes with pstack) are installed for Codex only.
@@ -134,25 +139,29 @@ def prune_empty_dirs(dir)
 end
 
 def plugins(update:)
+  PLUGIN_MARKETPLACES.each { |market| plugin(market, update: update) }
+end
+
+def plugin(market, update:)
   claude_markets = capture('claude', 'plugin', 'marketplace', 'list')
-  run!('claude', 'plugin', 'marketplace', 'add', MARKETPLACE[:source]) unless claude_markets.include?(MARKETPLACE[:name])
-  if capture('claude', 'plugin', 'list').include?(MARKETPLACE[:plugin])
+  run!('claude', 'plugin', 'marketplace', 'add', market[:source]) unless claude_markets.include?(market[:name])
+  if capture('claude', 'plugin', 'list').include?(market[:plugin])
     if update
-      run!('claude', 'plugin', 'marketplace', 'update', MARKETPLACE[:name])
-      run!('claude', 'plugin', 'update', MARKETPLACE[:plugin])
+      run!('claude', 'plugin', 'marketplace', 'update', market[:name])
+      run!('claude', 'plugin', 'update', market[:plugin])
     end
   else
-    run!('claude', 'plugin', 'install', MARKETPLACE[:plugin])
+    run!('claude', 'plugin', 'install', market[:plugin])
   end
 
   codex_markets = capture('codex', 'plugin', 'marketplace', 'list')
-  if codex_markets.include?(MARKETPLACE[:name])
-    run!('codex', 'plugin', 'marketplace', 'upgrade', MARKETPLACE[:name]) if update
+  if codex_markets.include?(market[:name])
+    run!('codex', 'plugin', 'marketplace', 'upgrade', market[:name]) if update
   else
-    run!('codex', 'plugin', 'marketplace', 'add', MARKETPLACE[:source])
+    run!('codex', 'plugin', 'marketplace', 'add', market[:source])
   end
-  # Reinstalling is what refreshes the Codex plugin cache; its version stays 1.0.0.
-  run!('codex', 'plugin', 'add', MARKETPLACE[:plugin])
+  # Reinstalling is what refreshes the Codex plugin cache; the asonas plugin's version stays 1.0.0.
+  run!('codex', 'plugin', 'add', market[:plugin])
 end
 
 # Shell commands for scripts in the asonas plugin, so that shells outside an
