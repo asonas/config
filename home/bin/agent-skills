@@ -1,7 +1,8 @@
 #!/usr/bin/env ruby
 # Installs and updates agent rules and skills for Claude Code and Codex.
 # Replaces APM: rules come from ~/.apm/instructions, self-authored skills
-# from the asonas plugin marketplace, third-party skills from `npx skills`,
+# from the asonas plugin marketplace, Obsidian's official skills from its
+# plugin marketplace, other third-party skills from `npx skills`,
 # and two writing skills straight from their author's Gists.
 require 'digest'
 require 'fileutils'
