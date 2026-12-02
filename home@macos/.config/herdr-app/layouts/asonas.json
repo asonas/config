@@ -57,6 +57,17 @@
                 "weight": 1
               },
               "min": 120
+            },
+            {
+              "id": "yarukoto",
+              "type": "block",
+              "content": {
+                "mod": "yarukoto"
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 120
             }
           ]
         },

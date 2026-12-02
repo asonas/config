@@ -156,6 +156,9 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/herdr-app/mods/summary/render/render-mermaid.mjs" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/summarize.sh" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/summary.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/yarukoto/main.js" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/yarukoto/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/yarukoto/refresh.svg" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/settings.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/themes/tokyo-night.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr/attention-view/apply.py" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
