@@ -1,4 +1,4 @@
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, theme, home, checking, watchFolder } from "herdr";
 
@@ -125,15 +125,20 @@ export default class Yarukoto extends View {
     let body = v_flex().id(`yk-${item.id}`).flex_none().min_w(0).px(8).py(6).gap(1).rounded(4).cursor_pointer();
     body = overdue ? body.bg(t.ansi1 + "17").hover((s) => s.bg(t.ansi1 + "2b")) : body.hover((s) => s.bg(t.raised));
     const tip = [item.title, `${item.kind} · ${item.status}${item.area ? ` · ${item.area}` : ""}`,
-      item.due ? `期日 ${item.due}` : "", item.kind === "read-later" && item.url ? "URL を開く" : "Obsidian で開く"]
+      item.due ? `期日 ${item.due}` : "", item.things_id ? "Things に追加済み" : "", item.kind === "read-later" && item.url ? "URL を開く" : "Obsidian で開く"]
       .filter(Boolean).join("\n");
     body = body.tooltip(tip).on_click((_e, cx) => this.open(item, cx));
     if (compact) return body.child(div().text_size(10.5).text_color(t.dim).truncate().child("・"));
     const title = section.attention
       ? div().text_size(13).font_bold().text_color(t.foreground).truncate().child(item.title)
       : div().text_size(12).text_color(section.title === "提案" ? t.dim : t.foreground).truncate().child(item.title);
+    // Things に写した本人の作業には、Things のアイコンを題名の前に付ける。
+    const head = item.things_id
+      ? h_flex().gap(5).items_center().min_w(0)
+        .child(image("mods/yarukoto/things.png").size(13).flex_none()).child(title.min_w(0))
+      : title;
     return body
-      .child(title)
+      .child(head)
       .child(h_flex().gap(6).text_size(10.5).text_color(t.dim).overflow_hidden().children(this.meta(item)));
   }
 
