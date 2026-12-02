@@ -197,16 +197,6 @@
         }
       ],
       "resizable": false
-    },
-    {
-      "id": "b64b1b376143e639c47de046121bd4fe0",
-      "type": "block",
-      "content": {
-        "mod": "yarukoto"
-      },
-      "size": {
-        "px": 320
-      }
     }
   ],
   "background": "canvas",
