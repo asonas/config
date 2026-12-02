@@ -307,7 +307,7 @@
             ]
           },
           {
-            "description": "Ctrl+J/K to next/previous channel in Slack",
+            "description": "Cmd+Shift+J/K to next/previous channel in Slack",
             "manipulators": [
               {
                 "type": "basic",
@@ -315,7 +315,8 @@
                   "key_code": "j",
                   "modifiers": {
                     "mandatory": [
-                      "control"
+                      "command",
+                      "shift"
                     ]
                   }
                 },
@@ -342,7 +343,8 @@
                   "key_code": "k",
                   "modifiers": {
                     "mandatory": [
-                      "control"
+                      "command",
+                      "shift"
                     ]
                   }
                 },
