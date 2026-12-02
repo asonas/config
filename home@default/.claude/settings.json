@@ -86,7 +86,8 @@
     "remote-claude-session@shokai-agent-skills": true,
     "unconventional-simplification@shokai-agent-skills": true,
     "modern-web-guidance@googlechrome": true,
-    "asonas@asonas-skills": true
+    "asonas@asonas-skills": true,
+    "obsidian@obsidian-skills": true
   },
   "extraKnownMarketplaces": {
     "cman": {
@@ -126,6 +127,12 @@
         "repo": "asonas/skills"
       },
       "autoUpdate": true
+    },
+    "obsidian-skills": {
+      "source": {
+        "source": "github",
+        "repo": "obsidianmd/obsidian-skills"
+      }
     }
   },
   "effortLevel": "medium",
