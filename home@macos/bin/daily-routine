@@ -47,7 +47,9 @@ class DailyRoutine
       jobs << ['today', date] if Date.iso8601(date) <= today
     end
     jobs = jobs.uniq.sort_by { |kind, date| [date, kind == 'wrapup' ? 0 : 1] }
-    jobs.reject { |kind, date| read(job_path(kind, date))['wiki'] == 'done' }
+    notes, index = jobs.partition { |kind, date| read(job_path(kind, date))['wiki'] != 'done' }
+    # Pre-index-phase ledgers are historical completions. A failing index must not delay new daily notes.
+    notes + index.select { |kind, date| read(job_path(kind, date))['qmd'] == 'pending' }
   end
 
   def skills_dir
@@ -107,9 +109,9 @@ class DailyRoutine
         todayならRaindrop同期後、wiki-update ingest #{prior}。wrapupならwiki-update ingest #{date}。
         wiki-updateスキルを読み、出典検証と必要なindex更新まで実行する。途中失敗後の再実行では既存更新を確認し重複を避ける。
         todayなら前回から7日以上のWiki lintを報告のみ実施（自動修正なし）。
-        qmdは登録rootとVaultの一致を検証しupdate/embedを同期実行して結果をwarningsに残す。失敗はWiki完了を妨げない。
+        qmdはWiki終了後に親プロセスが実行するので、この段階では起動しない。
         miseがsandbox内で失敗する場合はインストール済みruntimeの絶対パスを使う。設定変更・ツール更新は行わない。
-        Wiki ingestに失敗したらstatus=blocked。任意ソースとqmdの失敗はwarningsに記録して続行可。
+        Wiki ingestに失敗したらstatus=blocked。任意ソースの失敗はwarningsに記録して続行可。
         noteは空文字、evidenceには検証したVault相対パス（dailyとWikiページまたはwiki/log.md）を入れる。
       WIKI
       実行環境に指定モデルのsubagentがなければ同じ調査を自分で行ってください。
@@ -133,28 +135,32 @@ class DailyRoutine
       '-c', 'approval_policy="never"', '-c', 'sandbox_workspace_write.network_access=true',
       '--output-schema', File.join(run, 'schema.json'), '-o', File.join(run, 'result.json'), '-']
     if phase == 'wiki'
-      %w[~/.cache/qmd ~/ghq/github.com/asonas/activities/.state ~/ghq/github.com/asonas/activities/data].each do |path|
+      %w[~/ghq/github.com/asonas/activities/.state ~/ghq/github.com/asonas/activities/data].each do |path|
         path = File.expand_path(path)
         FileUtils.mkdir_p(path)
         args += ['--add-dir', path]
       end
     end
-    File.open(File.join(run, 'prompt.txt')) do |input|
-      File.open(File.join(run, 'execution.log'), 'w', 0o600) do |log|
-        pid = Process.spawn(*args, in: input, out: log, err: log, pgroup: true)
-        begin
-          _, status = Timeout.timeout(45 * 60) { Process.wait2(pid) }
-          raise "Codex failed; see #{run}" unless status.success?
-        rescue Timeout::Error
-          Process.kill('TERM', -pid) rescue nil
-          sleep 3
-          Process.kill('KILL', -pid) rescue nil
-          Process.wait(pid) rescue nil
-          raise "Codex timed out; see #{run}"
-        end
+    log = File.join(run, 'execution.log')
+    status = run_logged(args, log, input: File.join(run, 'prompt.txt'))
+    raise "Codex failed (#{status}); see #{log}" unless status.success?
+    read(File.join(run, 'result.json'))
+  end
+
+  def run_logged(args, log_path, input: File::NULL)
+    File.open(log_path, 'w', 0o600) do |log|
+      pid = Process.spawn(*args, in: input, out: log, err: log, pgroup: true)
+      begin
+        _, status = Timeout.timeout(45 * 60) { Process.wait2(pid) }
+        status
+      rescue Timeout::Error
+        Process.kill('TERM', -pid) rescue nil
+        sleep 3
+        Process.kill('KILL', -pid) rescue nil
+        Process.wait(pid) rescue nil
+        raise "#{args.first} timed out; see #{log_path}"
       end
     end
-    read(File.join(run, 'result.json'))
   end
 
   def publish(path, state, ledger)
@@ -172,6 +178,52 @@ class DailyRoutine
     state['daily'] = 'done'
     state['daily_sha256'] = fingerprint(path)
     save(ledger, state)
+  end
+
+  def refresh_index(date, kind)
+    binaries = ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).map { |dir| File.join(dir, 'qmd') }
+    return ['skipped', ['qmd executable is not installed on PATH']] unless binaries.any? { |p| File.exist?(p) || File.symlink?(p) }
+    log_dir = File.join(root, 'runs', "#{date}-#{kind}-qmd-#{Time.now.to_i}")
+    FileUtils.mkdir_p(log_dir, mode: 0o700)
+    run_qmd = lambda do |step, *args|
+      log = File.join(log_dir, "#{step}.log")
+      status = run_logged(['qmd', '--index', 'index', *args], log)
+      output = File.read(log)
+      if step == 'collection' && status.exitstatus == 1 && output.strip == 'Collection not found: asonas'
+        next nil
+      end
+      raise "qmd #{step} failed (#{status}); see #{log}" unless status.success?
+      output
+    end
+    info = run_qmd.call('collection', 'collection', 'show', 'asonas')
+    return ['skipped', ['qmd collection asonas is not registered']] unless info
+    path = info[/^\s*Path:\s+(.+)$/, 1]
+    raise 'qmd collection asonas does not point to the registered Vault' unless path && File.identical?(resolve_vault, path.strip)
+    output = run_qmd.call('update', 'update').gsub(/\e\[[\d;]*m/, '')
+    # qmd update reports all collections together and can exit zero after a read failure.
+    sections = output.split(/^(?=\[\d+\/\d+\] )/)
+    section = sections.find { |part| part.match?(/\A\[\d+\/\d+\] asonas \(/) }
+    if !section&.match?(/^Indexed: \d+ new, \d+ updated, \d+ unchanged, \d+ removed$/) ||
+        section.match?(/Collection root not found, index left unchanged:|Skipped unreadable file:/)
+      raise "qmd asonas full-text update incomplete; see #{log_dir}/update.log"
+    end
+    # qmd 2.9 can exit zero for a busy embed lock or failed chunks. Verify a scoped no-op.
+    result = run_qmd.call('embed', 'embed', '-c', 'asonas')
+    if result.include?('Another embed process is already running. Skipping.')
+      raise "qmd embed busy; see #{log_dir}/embed.log"
+    end
+    complete = 'All content hashes already have embeddings.'
+    unless result.include?(complete)
+      check = run_qmd.call('verify', 'embed', '-c', 'asonas')
+      raise "qmd embeddings not confirmed; see #{log_dir}/verify.log" unless check.include?(complete)
+    end
+    warnings = sections.filter_map do |part|
+      name = part[/\A\[\d+\/\d+\] (.+?) \(/, 1]
+      next unless name && name != 'asonas'
+      reasons = part.scan(/Collection root not found|Skipped unreadable file|Skipped file outside collection|Skipped file over \d+ MB|invalid qmd\.metadata frontmatter|Skipping (?:processor )?collection/).uniq
+      "qmd #{name}: #{reasons.join(', ')}" unless reasons.empty?
+    end
+    ['done', warnings]
   end
 
   def run(at = now, force: false)
@@ -222,13 +274,19 @@ class DailyRoutine
           end
           save(ledger, state)
         end
-        result = invoke(kind, date, 'wiki', '')
-        raise "Wiki blocked: #{result['warnings']}" unless result['status'] == 'done'
-        evidence = result.fetch('evidence', [])
-        raise 'No Wiki evidence' unless evidence.any? { |p| p.start_with?('wiki/') && !p.split('/').include?('..') && File.file?(File.join(resolve_vault, p)) }
-        state['wiki'] = 'done'
-        state['warnings'] = Array(state['warnings']) + Array(result['warnings'])
-        state['finished_at'] = at.iso8601
+        unless state['wiki'] == 'done'
+          result = invoke(kind, date, 'wiki', '')
+          raise "Wiki blocked: #{result['warnings']}" unless result['status'] == 'done'
+          evidence = result.fetch('evidence', [])
+          raise 'No Wiki evidence' unless evidence.any? { |p| p.start_with?('wiki/') && !p.split('/').include?('..') && File.file?(File.join(resolve_vault, p)) }
+          state['wiki'] = 'done'
+          state['qmd'] = 'pending'
+          state['warnings'] = Array(state['warnings']) + Array(result['warnings'])
+          save(ledger, state)
+        end
+        state['qmd'], qmd_warnings = refresh_index(date, kind)
+        state['warnings'] |= qmd_warnings
+        state['finished_at'] = now.iso8601
         state.delete('error')
         state.delete('retry_after')
         save(ledger, state)
