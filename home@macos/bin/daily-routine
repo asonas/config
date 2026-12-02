@@ -189,7 +189,13 @@ class DailyRoutine
     info = run_qmd.call('collection', 'collection', 'show', 'asonas')
     path = info[/^\s*Path:\s+(.+)$/, 1]
     raise 'qmd collection asonas does not point to the registered Vault' unless path && File.identical?(resolve_vault, path.strip)
-    run_qmd.call('update', 'update')
+    output = run_qmd.call('update', 'update').gsub(/\e\[[\d;]*m/, '')
+    # qmd update reports all collections together and can exit zero after a read failure.
+    section = output.split(/^(?=\[\d+\/\d+\] )/).find { |part| part.match?(/\A\[\d+\/\d+\] asonas \(/) }
+    if !section&.match?(/^Indexed: \d+ new, \d+ updated, \d+ unchanged, \d+ removed$/) ||
+        section.match?(/Collection root not found, index left unchanged:|Skipped unreadable file:/)
+      raise "qmd asonas full-text update incomplete; see #{log_dir}/update.log"
+    end
     # qmd 2.9 can exit zero for a busy embed lock or failed chunks. Verify a scoped no-op.
     result = run_qmd.call('embed', 'embed', '-c', 'asonas')
     complete = 'All content hashes already have embeddings.'
