@@ -141,7 +141,9 @@ class DailyRoutine
         args += ['--add-dir', path]
       end
     end
-    run_logged(args, File.join(run, 'execution.log'), input: File.join(run, 'prompt.txt'))
+    log = File.join(run, 'execution.log')
+    status = run_logged(args, log, input: File.join(run, 'prompt.txt'))
+    raise "Codex failed (#{status}); see #{log}" unless status.success?
     read(File.join(run, 'result.json'))
   end
 
@@ -150,7 +152,7 @@ class DailyRoutine
       pid = Process.spawn(*args, in: input, out: log, err: log, pgroup: true)
       begin
         _, status = Timeout.timeout(45 * 60) { Process.wait2(pid) }
-        raise "#{args.first} failed (#{status}); see #{log_path}" unless status.success?
+        status
       rescue Timeout::Error
         Process.kill('TERM', -pid) rescue nil
         sleep 3
@@ -179,30 +181,49 @@ class DailyRoutine
   end
 
   def refresh_index(date, kind)
+    binaries = ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).map { |dir| File.join(dir, 'qmd') }
+    return ['skipped', ['qmd executable is not installed on PATH']] unless binaries.any? { |p| File.exist?(p) || File.symlink?(p) }
     log_dir = File.join(root, 'runs', "#{date}-#{kind}-qmd-#{Time.now.to_i}")
     FileUtils.mkdir_p(log_dir, mode: 0o700)
     run_qmd = lambda do |step, *args|
       log = File.join(log_dir, "#{step}.log")
-      run_logged(['qmd', '--index', 'index', *args], log)
-      File.read(log)
+      status = run_logged(['qmd', '--index', 'index', *args], log)
+      output = File.read(log)
+      if step == 'collection' && status.exitstatus == 1 && output.strip == 'Collection not found: asonas'
+        next nil
+      end
+      raise "qmd #{step} failed (#{status}); see #{log}" unless status.success?
+      output
     end
     info = run_qmd.call('collection', 'collection', 'show', 'asonas')
+    return ['skipped', ['qmd collection asonas is not registered']] unless info
     path = info[/^\s*Path:\s+(.+)$/, 1]
     raise 'qmd collection asonas does not point to the registered Vault' unless path && File.identical?(resolve_vault, path.strip)
     output = run_qmd.call('update', 'update').gsub(/\e\[[\d;]*m/, '')
     # qmd update reports all collections together and can exit zero after a read failure.
-    section = output.split(/^(?=\[\d+\/\d+\] )/).find { |part| part.match?(/\A\[\d+\/\d+\] asonas \(/) }
+    sections = output.split(/^(?=\[\d+\/\d+\] )/)
+    section = sections.find { |part| part.match?(/\A\[\d+\/\d+\] asonas \(/) }
     if !section&.match?(/^Indexed: \d+ new, \d+ updated, \d+ unchanged, \d+ removed$/) ||
         section.match?(/Collection root not found, index left unchanged:|Skipped unreadable file:/)
       raise "qmd asonas full-text update incomplete; see #{log_dir}/update.log"
     end
     # qmd 2.9 can exit zero for a busy embed lock or failed chunks. Verify a scoped no-op.
     result = run_qmd.call('embed', 'embed', '-c', 'asonas')
+    if result.include?('Another embed process is already running. Skipping.')
+      raise "qmd embed busy; see #{log_dir}/embed.log"
+    end
     complete = 'All content hashes already have embeddings.'
     unless result.include?(complete)
       check = run_qmd.call('verify', 'embed', '-c', 'asonas')
       raise "qmd embeddings not confirmed; see #{log_dir}/verify.log" unless check.include?(complete)
     end
+    warnings = sections.filter_map do |part|
+      name = part[/\A\[\d+\/\d+\] (.+?) \(/, 1]
+      next unless name && name != 'asonas'
+      reasons = part.scan(/Collection root not found|Skipped unreadable file|Skipped file outside collection|Skipped file over \d+ MB|invalid qmd\.metadata frontmatter|Skipping (?:processor )?collection/).uniq
+      "qmd #{name}: #{reasons.join(', ')}" unless reasons.empty?
+    end
+    ['done', warnings]
   end
 
   def run(at = now, force: false)
@@ -263,8 +284,8 @@ class DailyRoutine
           state['warnings'] = Array(state['warnings']) + Array(result['warnings'])
           save(ledger, state)
         end
-        refresh_index(date, kind)
-        state['qmd'] = 'done'
+        state['qmd'], qmd_warnings = refresh_index(date, kind)
+        state['warnings'] |= qmd_warnings
         state['finished_at'] = now.iso8601
         state.delete('error')
         state.delete('retry_after')
