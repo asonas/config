@@ -1,7 +1,7 @@
 // node --test render/panel.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY, parse, previousLines, spendText, stepsDiagram, toMarkdown } from "./panel.mjs";
+import { EMPTY, parse, previousLines, spendText, stepsList, toMarkdown } from "./panel.mjs";
 
 const REPLY = [
   "GOAL: アップロードに再試行を足す",
@@ -85,11 +85,16 @@ test("選択肢も判断も無ければ、その節と凡例を出さない", ()
   assert.doesNotMatch(md, /決めること|判断|AI/);
 });
 
-test("流れの図は状態ごとに色分けし、ラベルの引用符で壊れない", () => {
-  const src = stepsDiagram([{ text: 'a "b"', state: "done" }, { text: "c", state: "active" }]);
-  assert.match(src, /n0\["a ”b”"\]:::done/);
-  assert.match(src, /n0 --> n1/);
-  assert.match(src, /classDef active/);
+test("流れは番号付きリストにし、段ごとに状態の印を付ける", () => {
+  assert.equal(stepsList(parse(REPLY).steps), ["1. ✅ 再現する", "2. 🏃‍♂️ 再試行を実装する", "3. ⬜ PR を出す"].join("\n"));
+});
+
+test("子を持つ段は、その下に子を1段下げて番号を振り直す", () => {
+  const got = stepsList([
+    { text: "親", state: "active", children: [{ text: "子1", state: "done" }, { text: "子2", state: "blocked" }] },
+    { text: "次", state: "pending", children: [] },
+  ]);
+  assert.equal(got, ["1. 🏃‍♂️ 親", "   1. ✅ 子1", "   2. ⛔ 子2", "2. ⬜ 次"].join("\n"));
 });
 
 test("費用は取れた項目だけを出す", () => {

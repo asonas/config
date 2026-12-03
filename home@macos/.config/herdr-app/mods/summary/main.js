@@ -10,7 +10,7 @@ import { exec, theme, focused, terminals, panes, home, checking, readTextFile, w
 const APP = ".config/herdr-app";
 const MIN_SIZE = 11, MAX_SIZE = 24, DEFAULT_SIZE = 15;
 const PELE_FONT_SIZE = 15; // render-mermaid.mjs が pele に渡す文字の大きさ
-// render/panel.mjs の STEP_MARK と同じ印。Mod は render/ の Node のモジュールを読み込めないので写しを持つ。
+// render/panel.mjs の STEP_MARK の写し。印を変える時は両方を揃える。
 const STEP_MARK = { done: "✅", active: "🏃‍♂️", blocked: "⛔", pending: "⬜" };
 const STEP_RE = new RegExp(`^(${Object.values(STEP_MARK).join("|")})\\s+(.*)`, "u");
 
