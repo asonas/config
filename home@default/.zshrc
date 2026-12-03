@@ -199,6 +199,7 @@ function git-diff-numstat-deletions() {
 
 # personal bin directory
 export PATH="$HOME/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 export PATH="/usr/local/bin:$PATH"
 
 # go
@@ -320,9 +321,9 @@ case ${OSTYPE} in
     fi
 
     # Created by `pipx` on 2024-11-14 08:10:36
-    export PATH="$PATH:/Users/asonas/.local/bin"
+    export PATH="$PATH:$HOME/.local/bin"
     # pnpm
-    export PNPM_HOME="/Users/asonas/Library/pnpm"
+    export PNPM_HOME="$HOME/Library/pnpm"
     case ":$PATH:" in
       *":$PNPM_HOME:"*) ;;
       *) export PATH="$PNPM_HOME:$PATH" ;;
@@ -364,8 +365,8 @@ export MISE_TRUSTED_CONFIG_PATHS="$HOME/ghq/github.com/ivry-inc:$HOME/ghq/github
 
 # Dart補完の遅延読み込み
 _setup_dart_completion() {
-  if [[ -z "$_DART_COMPLETION_SETUP" ]] && [[ -f /Users/asonas/.dart-cli-completion/zsh-config.zsh ]]; then
-    source /Users/asonas/.dart-cli-completion/zsh-config.zsh
+  if [[ -z "$_DART_COMPLETION_SETUP" ]] && [[ -f $HOME/.dart-cli-completion/zsh-config.zsh ]]; then
+    source $HOME/.dart-cli-completion/zsh-config.zsh
     export _DART_COMPLETION_SETUP=1
   fi
 }
@@ -381,7 +382,7 @@ eval "$(mise exec -- git wt --init zsh)"
 #zprof
 
 # bun completions
-[ -s "/Users/asonas/.bun/_bun" ] && source "/Users/asonas/.bun/_bun"
+[ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 
 # bun
 export BUN_INSTALL="$HOME/.bun"
@@ -396,7 +397,7 @@ if [[ -o login && ( "$HERDR_ENV" == "1" || -n "$HC_TERMINAL_ID" ) ]] && (( $+com
 fi
 
 # pnpm
-export PNPM_HOME="/Users/asonas/Library/pnpm"
+export PNPM_HOME="$HOME/Library/pnpm"
 case ":$PATH:" in
   *":$PNPM_HOME/bin:"*) ;;
   *) export PATH="$PNPM_HOME/bin:$PATH" ;;
@@ -404,5 +405,5 @@ esac
 # pnpm end
 
 # >>> Codex installer >>>
-export PATH="/home/asonas/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 # <<< Codex installer <<<
