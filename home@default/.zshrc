@@ -365,8 +365,8 @@ export MISE_TRUSTED_CONFIG_PATHS="$HOME/ghq/github.com/ivry-inc:$HOME/ghq/github
 
 # Dart補完の遅延読み込み
 _setup_dart_completion() {
-  if [[ -z "$_DART_COMPLETION_SETUP" ]] && [[ -f /Users/asonas/.dart-cli-completion/zsh-config.zsh ]]; then
-    source /Users/asonas/.dart-cli-completion/zsh-config.zsh
+  if [[ -z "$_DART_COMPLETION_SETUP" ]] && [[ -f $HOME/.dart-cli-completion/zsh-config.zsh ]]; then
+    source $HOME/.dart-cli-completion/zsh-config.zsh
     export _DART_COMPLETION_SETUP=1
   fi
 }
@@ -382,7 +382,7 @@ eval "$(mise exec -- git wt --init zsh)"
 #zprof
 
 # bun completions
-[ -s "/Users/asonas/.bun/_bun" ] && source "/Users/asonas/.bun/_bun"
+[ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 
 # bun
 export BUN_INSTALL="$HOME/.bun"
