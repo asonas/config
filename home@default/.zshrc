@@ -199,6 +199,7 @@ function git-diff-numstat-deletions() {
 
 # personal bin directory
 export PATH="$HOME/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 export PATH="/usr/local/bin:$PATH"
 
 # go
@@ -320,9 +321,9 @@ case ${OSTYPE} in
     fi
 
     # Created by `pipx` on 2024-11-14 08:10:36
-    export PATH="$PATH:/Users/asonas/.local/bin"
+    export PATH="$PATH:$HOME/.local/bin"
     # pnpm
-    export PNPM_HOME="/Users/asonas/Library/pnpm"
+    export PNPM_HOME="$HOME/Library/pnpm"
     case ":$PATH:" in
       *":$PNPM_HOME:"*) ;;
       *) export PATH="$PNPM_HOME:$PATH" ;;
@@ -396,7 +397,7 @@ if [[ -o login && ( "$HERDR_ENV" == "1" || -n "$HC_TERMINAL_ID" ) ]] && (( $+com
 fi
 
 # pnpm
-export PNPM_HOME="/Users/asonas/Library/pnpm"
+export PNPM_HOME="$HOME/Library/pnpm"
 case ":$PATH:" in
   *":$PNPM_HOME/bin:"*) ;;
   *) export PATH="$PNPM_HOME/bin:$PATH" ;;
@@ -404,5 +405,5 @@ esac
 # pnpm end
 
 # >>> Codex installer >>>
-export PATH="/home/asonas/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 # <<< Codex installer <<<
