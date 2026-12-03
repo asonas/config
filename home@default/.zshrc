@@ -13,16 +13,13 @@ alias be="bundle exec"
 alias g="git"
 alias rmstore="rm .DS_Store; rm */.DS_Store"
 alias rmstorer="rm **/.DS_Store"
-alias pythonserver='python -m http.server'
 alias chhash="perl -pi -e 's/:([\w\d_]+)(\s*)=>/\1:/g'"
-alias mm="middleman"
 alias o='git ls-files | peco | xargs vim '
 e() {
   local selected
   selected=$({ ghq list -p; find ~/Documents/asonas/projects -maxdepth 1 -mindepth 1 -type d 2>/dev/null; } | peco)
   [[ -n "$selected" ]] && cd "$selected"
 }
-alias q='cd $(GHQ_ROOT=~/go ghq list -p | peco)'
 alias s='ssh $(grep -iE "^host[[:space:]]+[^*]" ~/.ssh/config|peco|awk "{print \$2}")'
 alias sd='ssh $(grep -iE "^host[[:space:]]+[^*]" ~/.ssh/config|grep deploy|peco|awk "{print \$2}")'
 alias br='bin/rails'
@@ -32,7 +29,6 @@ alias nv="nvim"
 alias vim="nvim"
 alias le="less"
 alias cip='ifconfig en0 | grep -Eo "inet \d+(\.\d+){3}" | sed -e "s/inet //g" | tr -d "\n" | pbcopy'
-alias p=peco-checkout-pull-request
 alias cdg='cd $(git rev-parse --show-toplevel)'
 
 alias la='ls -a'
@@ -139,35 +135,6 @@ function new() {
 }
 
 export DISABLE_SPRING=1
-
-export FZF_DEFAULT_OPTS="--reverse --no-sort --no-hscroll --preview-window=down"
-user_name=$(git config user.name)
-fmt="\
-%(if:equals=$user_name)%(authorname)%(then)%(color:default)%(else)%(color:brightred)%(end)%(refname:short)|\
-%(committerdate:relative)|\
-%(subject)"
-
-function select-git-branch-friendly() {
-  selected_branch=$(
-    git branch --sort=-committerdate --format=$fmt --color=always \
-    | column -ts'|' \
-    | fzf --ansi --exact --preview='git log --oneline --graph --decorate --color=always -50 {+1}' \
-    | awk '{print $1}' \
-    | sed 's/^\* //'
-  )
-
-  if [[ -n $selected_branch ]]; then
-    git switch "$selected_branch"
-  else
-    echo "No branch selected."
-  fi
-  #BUFFER="${LBUFFER}${selected_branch}${RBUFFER}"
-  CURSOR=$#LBUFFER+$#selected_branch
-  zle redisplay
-}
-
-zle -N select-git-branch-friendly
-bindkey '^x' select-git-branch-friendly
 
 ########################################
 # 環境変数
@@ -352,10 +319,6 @@ esac
 if command -v starship >/dev/null 2>&1; then
   eval "$(starship init zsh)"
 fi
-
-export WASMTIME_HOME="$HOME/.wasmtime"
-
-export PATH="$WASMTIME_HOME/bin:$PATH"
 
 # trusted_config_paths は global config でのみ有効。dotfiles 内のシンボリックリンク先
 # (ghq 配下) は non-global 扱いされ無視されるため、環境変数で渡す
