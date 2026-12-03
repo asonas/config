@@ -239,7 +239,7 @@ zstyle ':completion:*' ignore-parents parent pwd ..
 
 # sudo の後ろでコマンド名を補完する
 zstyle ':completion:*:sudo:*' command-path /usr/local/sbin /usr/local/bin \
-                   /usr/sbin /usr/bin /sbin /bin /usr/X11R6/bin
+                   /usr/sbin /usr/bin /sbin /bin
 
 # ps コマンドのプロセス名補完
 zstyle ':completion:*:processes' command 'ps x -o pid,s,args'
@@ -320,8 +320,6 @@ case ${OSTYPE} in
       _compinit_loaded=1
     fi
 
-    # Created by `pipx` on 2024-11-14 08:10:36
-    export PATH="$PATH:$HOME/.local/bin"
     # pnpm
     export PNPM_HOME="$HOME/Library/pnpm"
     case ":$PATH:" in
@@ -361,7 +359,7 @@ export PATH="$WASMTIME_HOME/bin:$PATH"
 
 # trusted_config_paths は global config でのみ有効。dotfiles 内のシンボリックリンク先
 # (ghq 配下) は non-global 扱いされ無視されるため、環境変数で渡す
-export MISE_TRUSTED_CONFIG_PATHS="$HOME/ghq/github.com/ivry-inc:$HOME/ghq/github.com/asonas"
+export MISE_TRUSTED_CONFIG_PATHS="$HOME/ghq/github.com/asonas"
 
 eval "$(mise exec -- git wt --init zsh)"
 
@@ -382,7 +380,3 @@ case ":$PATH:" in
   *) export PATH="$PNPM_HOME/bin:$PATH" ;;
 esac
 # pnpm end
-
-# >>> Codex installer >>>
-export PATH="$HOME/.local/bin:$PATH"
-# <<< Codex installer <<<
