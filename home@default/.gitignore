@@ -56,3 +56,6 @@ npm-debug.log
 
 # APM dependencies
 apm_modules/
+
+# Conversation context exports (conversation-context-export skill)
+.dev/contexts/
