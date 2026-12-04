@@ -30,9 +30,9 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-// 期日が早いもの、期日のないものの順。同じなら作った順。
+// 期日のないもの、期日が早いものの順。同じなら作った順。
 function byDue(a, b) {
-  const da = a.due || "9999-99-99", db = b.due || "9999-99-99";
+  const da = a.due || "", db = b.due || "";
   return da === db ? (a.created || "").localeCompare(b.created || "") : da.localeCompare(db);
 }
 
