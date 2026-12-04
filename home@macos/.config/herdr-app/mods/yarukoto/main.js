@@ -8,7 +8,9 @@ const YARUKOTO = () => `${home()}/.local/bin/yarukoto`;
 const ITEMS_DIR = () => `${home()}/Obsidian/asonas/yarukoto`;
 const VAULT = "asonas";
 
-// attention の欄は asonas が動く番のもの。見出しにアクセント色の地を敷く。
+// 欄は並べる順に書く。attention の欄は asonas が動く番のもの。見出しにアクセント色の地を敷く。
+// claimFirst の欄は、表示は下でも、作業中・やることより先に項目を取る。
+const isWatching = (i) => Array.isArray(i.watch) && i.watch.length > 0;
 const SECTIONS = [
   { title: "判断待ち", attention: true, match: (i) => i.kind === "task" && i.status === "waiting" },
   { title: "作業中", attention: false, match: (i) => i.kind === "task" && i.status === "doing" },
@@ -16,6 +18,9 @@ const SECTIONS = [
   { title: "習慣", attention: false, match: (i) => i.kind === "habit" && i.state !== "done" },
   { title: "あとで読む", attention: false, match: (i) => i.kind === "read-later" && i.status === "todo" },
   { title: "提案", attention: false, match: (i) => i.status === "proposed" },
+  // watch に Issue などを持つ作業は、相手の返事を待っている。返事が来て手が戻ったら watch= で外す。
+  { title: "相手待ち", attention: false, claimFirst: true,
+    match: (i) => i.kind === "task" && (i.status === "todo" || i.status === "doing") && isWatching(i) },
 ];
 
 const AREA_LABEL = { work: "仕事", personal: "個人", unsorted: "未分類" };
@@ -32,12 +37,14 @@ function byDue(a, b) {
 }
 
 function buildSections(items) {
-  const used = new Set();
-  return SECTIONS.map((s) => {
+  const used = new Set(), lists = new Map();
+  const claimOrder = [...SECTIONS.filter((s) => s.claimFirst), ...SECTIONS.filter((s) => !s.claimFirst)];
+  for (const s of claimOrder) {
     const list = items.filter((i) => !used.has(i.id) && s.match(i)).sort(byDue);
     list.forEach((i) => used.add(i.id));
-    return { ...s, items: list };
-  });
+    lists.set(s, list);
+  }
+  return SECTIONS.map((s) => ({ ...s, items: lists.get(s) }));
 }
 
 export default class Yarukoto extends View {
@@ -131,7 +138,7 @@ export default class Yarukoto extends View {
     if (compact) return body.child(div().text_size(10.5).text_color(t.dim).truncate().child("・"));
     const title = section.attention
       ? div().text_size(13).font_bold().text_color(t.foreground).truncate().child(item.title)
-      : div().text_size(12).text_color(section.title === "提案" ? t.dim : t.foreground).truncate().child(item.title);
+      : div().text_size(12).text_color(section.title === "提案" || section.title === "相手待ち" ? t.dim : t.foreground).truncate().child(item.title);
     // Things に写した本人の作業には、Things のアイコンを題名の前に付ける。
     const head = item.things_id
       ? h_flex().gap(5).items_center().min_w(0)
