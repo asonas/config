@@ -21,6 +21,7 @@ mr-boxington = "latest"
 "github:moznion/cccc" = "latest"
 uv = "latest"
 cloudflare-cf = "latest"
+java = "corretto-21"
 
 [settings]
 github_attestations = false
