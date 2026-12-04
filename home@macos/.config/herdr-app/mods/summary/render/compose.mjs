@@ -1,5 +1,5 @@
-// 要約役の返事（行形式）を読み取って保存し、Agent Board に記録されたタスクの進捗の図を足して、
-// Summary に出す Markdown を作る。今の計画が無ければ、要約役が書いた STEP から流れの図を作る。
+// 要約役の返事（行形式）を読み取って保存し、Agent Board に記録されたタスクの進捗のリストを足して、
+// Summary に出す Markdown を作る。今の計画が無ければ、要約役が書いた STEP から流れのリストを作る。
 // usage:
 //   node compose.mjs plan <terminal>     要約役に渡す <plan> の中身（今の計画が無ければ何も出さない）
 //   node compose.mjs issues <terminal>   本文を取る GitHub の Issue と PR の URL
@@ -13,7 +13,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { renderMarkdown } from "./render-mermaid.mjs";
-import { EMPTY, STYLE, parse, previousLines, spendText, stepsDiagram, toMarkdown } from "./panel.mjs";
+import { EMPTY, parse, previousLines, spendText, stepsList, toMarkdown } from "./panel.mjs";
 
 // エージェントがこれより長く Agent Board を更新せずに働いていたら、記録は前の作業の計画とみなす。
 // 実測では、今の作業の記録は差が1時間未満、前の作業のまま残った記録は17時間以上だった。
@@ -60,47 +60,23 @@ function statusOf(task, children) {
   return states.includes("done") ? "active" : "pending";
 }
 
-function progressDiagram(tasks) {
+// 記録されたタスクを作った順の段に並べ、子は親の下に入れる。done と total は子を持たない段で数える。
+function progressSteps(tasks) {
   const byCreated = [...tasks].sort((a, b) => a.created_at - b.created_at);
   const ids = new Set(byCreated.map((t) => t.id));
   const children = new Map();
   for (const t of byCreated) {
     if (t.parent && ids.has(t.parent)) children.set(t.parent, [...(children.get(t.parent) ?? []), t]);
   }
-  const label = (t) => `"${t.title.replace(/"/g, "”")}"`;
-  const lines = ["flowchart TD"];
-  const node = (t, n) => `n${n}`;
-  let n = 0;
-  const top = [];
-  let leaves = 0, done = 0;
-  for (const t of byCreated.filter((t) => !t.parent || !ids.has(t.parent))) {
+  let done = 0, total = 0;
+  const toStep = (t) => {
+    const state = statusOf(t, children);
     const kids = children.get(t.id) ?? [];
-    if (kids.length) {
-      const g = `g${n++}`;
-      lines.push(`  subgraph ${g}[${label(t)}]`, "    direction TB");
-      const kidIds = kids.map((k) => {
-        const id = node(k, n++);
-        const s = statusOf(k, children);
-        leaves++; if (s === "done") done++;
-        lines.push(`    ${id}[${label(k)}]:::${s}`);
-        return id;
-      });
-      if (kidIds.length > 1) lines.push(`    ${kidIds.join(" --> ")}`);
-      lines.push("  end");
-      const s = statusOf(t, children);
-      lines.push(`  style ${g} ${s === "pending" ? "fill:#1a1b26,stroke:#3b4261" : `fill:#1f2335,stroke:${STYLE[s].match(/stroke:([^,]+)/)[1]}`}`);
-      top.push(g);
-    } else {
-      const id = node(t, n++);
-      const s = statusOf(t, children);
-      leaves++; if (s === "done") done++;
-      lines.push(`  ${id}[${label(t)}]:::${s}`);
-      top.push(id);
-    }
-  }
-  if (top.length > 1) lines.push(`  ${top.join(" --> ")}`);
-  for (const [name, style] of Object.entries(STYLE)) lines.push(`  classDef ${name} ${style}`);
-  return { mermaid: lines.join("\n"), done, total: leaves };
+    if (!kids.length) { total++; if (state === "done") done++; }
+    return { text: t.title, state, children: kids.map(toStep) };
+  };
+  const steps = byCreated.filter((t) => !t.parent || !ids.has(t.parent)).map(toStep);
+  return { steps, done, total };
 }
 
 function readState(file) {
@@ -177,10 +153,10 @@ if (command === "plan") {
     const plan = currentPlan(terminal);
     let flow = "";
     if (plan) {
-      const { mermaid, done, total } = progressDiagram(plan.tasks);
-      flow = `## 作業の流れ（${done}/${total}）\n\`\`\`mermaid\n${mermaid}\n\`\`\``;
+      const { steps, done, total } = progressSteps(plan.tasks);
+      flow = `## 作業の流れ（${done}/${total}）\n${stepsList(steps)}`;
     } else if (state.panel.steps.length) {
-      flow = `## 作業の流れ\n\`\`\`mermaid\n${stepsDiagram(state.panel.steps)}\n\`\`\``;
+      flow = `## 作業の流れ\n${stepsList(state.panel.steps)}`;
     }
     const footer = [state.title, `turn ${state.turn}`, state.time, spendText(state.spend)].filter(Boolean).join(" · ");
     body = toMarkdown(state.panel, { flow, footer });

@@ -4,12 +4,8 @@
 
 export const EMPTY = { goal: null, approach: [], decisions: [], now: null, options: [], steps: [] };
 
-export const STYLE = {
-  done: "fill:#1e2a22,stroke:#9ece6a,color:#c0caf5",
-  active: "fill:#2d2640,stroke:#bb9af7,stroke-width:3px,color:#c0caf5",
-  blocked: "fill:#3a2030,stroke:#f7768e,stroke-width:2px,color:#c0caf5",
-  pending: "fill:#1a1b26,stroke:#3b4261,color:#565f89",
-};
+// 作業の流れの各段に付ける状態の印。main.js は、この印で始まる番号付きの項目を段として描く。
+export const STEP_MARK = { done: "✅", active: "🏃‍♂️", blocked: "⛔", pending: "⬜" };
 
 // main.js は、この印で始まる箇条書きを色付きの印として描く。
 export const AI_MARK = "[AI]";
@@ -79,12 +75,15 @@ export function previousLines(panel) {
   ].join("\n");
 }
 
-export function stepsDiagram(steps) {
-  const lines = ["flowchart TD"];
-  steps.forEach((step, i) => lines.push(`  n${i}["${step.text.replace(/"/g, "”")}"]:::${step.state}`));
-  lines.push(`  ${steps.map((_, i) => `n${i}`).join(" --> ")}`);
-  for (const [name, style] of Object.entries(STYLE)) lines.push(`  classDef ${name} ${style}`);
-  return lines.join("\n");
+// 作業の流れを番号付きリストにする。段は { text, state, children? } で、children は1段下げて並べる。
+// 記録された計画も要約役の STEP も一本道か親子の入れ子だけなので、図にせずリストで足りる。
+export function stepsList(steps, depth = 0) {
+  return steps
+    .flatMap((step, i) => [
+      `${"   ".repeat(depth)}${i + 1}. ${STEP_MARK[step.state] ?? STEP_MARK.pending} ${step.text}`,
+      ...(step.children?.length ? [stepsList(step.children, depth + 1)] : []),
+    ])
+    .join("\n");
 }
 
 const kilo = (count) => (count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count));
@@ -102,7 +101,7 @@ export function spendText(spend) {
 }
 
 // 戻ってきた人が最初に知りたい「自分が決めること」を目的のすぐ下に置く。
-// flow は「作業の流れ」の節（見出しと mermaid）。呼び出し側が、記録された計画か steps から作る。
+// flow は「作業の流れ」の節（見出しとリスト）。呼び出し側が、記録された計画か steps から作る。
 export function toMarkdown(panel, { flow = "", footer = "" } = {}) {
   const out = [`# ${panel.goal ?? "（目的は読み取れなかった）"}`];
   const section = (title, items) => {

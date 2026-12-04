@@ -10,6 +10,9 @@ import { exec, theme, focused, terminals, panes, home, checking, readTextFile, w
 const APP = ".config/herdr-app";
 const MIN_SIZE = 11, MAX_SIZE = 24, DEFAULT_SIZE = 15;
 const PELE_FONT_SIZE = 15; // render-mermaid.mjs が pele に渡す文字の大きさ
+// render/panel.mjs の STEP_MARK の写し。印を変える時は両方を揃える。
+const STEP_MARK = { done: "✅", active: "🏃‍♂️", blocked: "⛔", pending: "⬜" };
+const STEP_RE = new RegExp(`^(${Object.values(STEP_MARK).join("|")})\\s+(.*)`, "u");
 
 export default class Summary extends View {
   init(_props, cx) {
@@ -156,14 +159,25 @@ export default class Summary extends View {
           .text_color(level === 1 ? th.accent : th.foreground)
           .when(level === 2, (el) => el.border_b(1).border_color(th.border))
           .child(this.plain(m[2])));
-      } else if ((m = line.match(/^\s*([-*]|\d+\.)\s+(.*)/))) {
+      } else if ((m = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)/))) {
         flush();
+        const indent = Math.floor(m[1].length / 3) * s * 1.6;
+        // 作業の流れの段は、番号の後に状態の印を並べ、まだの段は文字を薄くする（render/panel.mjs の STEP_MARK）。
+        const step = /\d/.test(m[2]) && m[3].match(STEP_RE);
+        if (step) {
+          out.push(h_flex().items_start().gap(s * 0.4).pl(indent).text_size(s)
+            .child(div().flex_none().min_w(s * 1.4).text_color(th.dim).child(m[2]))
+            .child(div().flex_none().child(step[1]))
+            .child(div().flex_1().min_w(0).text_color(step[1] === STEP_MARK.pending ? th.dim : th.foreground)
+              .when(step[1] === STEP_MARK.active, (el) => el.font_bold()).child(this.plain(step[2]))));
+          continue;
+        }
         // 「★ 」は推奨の選択肢、「[AI] 」は頼まれずに AI が決めた判断（render/panel.mjs が付ける）。
-        const flag = m[2].match(/^(★|\[AI\])\s+(.*)/);
-        const mark = flag ? flag[1].replace(/[\[\]]/g, "") : /\d/.test(m[1]) ? m[1] : "•";
-        out.push(h_flex().items_start().gap(s * 0.5).text_size(s)
+        const flag = m[3].match(/^(★|\[AI\])\s+(.*)/);
+        const mark = flag ? flag[1].replace(/[\[\]]/g, "") : /\d/.test(m[2]) ? m[2] : "•";
+        out.push(h_flex().items_start().gap(s * 0.5).pl(indent).text_size(s)
           .child(div().flex_none().min_w(s * 1.1).text_color(flag ? th.ansi3 : th.accent).when(Boolean(flag), (el) => el.font_bold()).child(mark))
-          .child(div().flex_1().min_w(0).text_color(th.foreground).child(this.plain(flag ? flag[2] : m[2]))));
+          .child(div().flex_1().min_w(0).text_color(th.foreground).child(this.plain(flag ? flag[2] : m[3]))));
       } else if ((m = line.match(/^!\[([^\]]*)\]\(([^)]+)\)/))) {
         flush();
         const pic = this.picture(m[1], m[2], key);

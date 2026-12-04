@@ -59,8 +59,8 @@ function linearSteps(source) {
 export function renderMarkdown(md, prefix) {
   const rsvg = process.env.RSVG ?? "/opt/homebrew/bin/rsvg-convert";
   return md.replace(/```mermaid\n([\s\S]*?)```/g, (block, source) => {
-    // 進捗の図（classDef で色分けしたもの）は一本道でも図のまま出す。
-    const steps = /classDef/.test(source) ? null : linearSteps(source);
+    // 一本道の図は番号付きリストにし、分岐や合流のある図だけを画像にする。
+    const steps = linearSteps(source);
     if (steps) return steps.map((s, i) => `${i + 1}. ${s}`).join("\n") + "\n";
     try {
       const { svg, width, height } = render(source, { fontFamily: THEME.font, fontSize: PELE_FONT_SIZE, padding: 12 });
