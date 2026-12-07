@@ -68,6 +68,26 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/yuya-fujiwara/.claude/hooks/herdr-resume.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/yuya-fujiwara/.claude/hooks/herdr-resume.sh",
+            "timeout": 5
+          }
+        ]
       }
     ]
   },
