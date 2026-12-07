@@ -336,6 +336,19 @@ if [[ -o login && ( "$HERDR_ENV" == "1" || -n "$HC_TERMINAL_ID" ) ]] && (( $+com
   macism com.apple.keylayout.ABC >/dev/null 2>&1
 fi
 
+# Herdr.app のターミナルでは Codex を共有バックグラウンドサーバーなしで起動する。
+# サーバー経由だと hook がターミナルの外で動き、~/.local/bin/herdr-resume が
+# 再起動後の再開コマンドを herdr-core に伝えられない。
+if [[ -n "$HC_TERMINAL_ID" ]]; then
+  codex() {
+    case "${1-}" in
+      "" | -*) command codex --no-daemon "$@" ;;
+      resume) shift; command codex resume --no-daemon "$@" ;;
+      *) command codex "$@" ;;
+    esac
+  }
+fi
+
 # pnpm
 export PNPM_HOME="$HOME/Library/pnpm"
 case ":$PATH:" in
