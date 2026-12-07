@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/yuya-fujiwara/.claude/hooks/herdr-resume.sh",
+            "command": "/Users/yuya-fujiwara/.local/bin/herdr-resume hook claude",
             "timeout": 5
           }
         ]
@@ -84,7 +84,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/yuya-fujiwara/.claude/hooks/herdr-resume.sh",
+            "command": "/Users/yuya-fujiwara/.local/bin/herdr-resume hook claude",
             "timeout": 5
           }
         ]
