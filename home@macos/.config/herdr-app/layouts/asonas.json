@@ -48,17 +48,6 @@
               "min": 90
             },
             {
-              "id": "my-prs",
-              "type": "block",
-              "content": {
-                "mod": "my-prs"
-              },
-              "size": {
-                "weight": 1
-              },
-              "min": 120
-            },
-            {
               "id": "yarukoto",
               "type": "block",
               "content": {
