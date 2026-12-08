@@ -179,6 +179,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.gitconfig" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.gitignore" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.irbrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
+"~/.local/bin/herdr-resume" = { mode = "track" }
 "~/.local/share/chromium-extensions/emacs-text-navigation" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.psqlrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.skhdrc" = { mode = "track", variants = [{ os = "macos" }] }

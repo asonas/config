@@ -1015,6 +1015,12 @@
       ]
     },
     {
+      "path": "home/.local/bin/herdr-resume",
+      "autosave": true,
+      "encrypt": false,
+      "variants": []
+    },
+    {
       "path": "home/.local/share/chromium-extensions/emacs-text-navigation",
       "autosave": true,
       "encrypt": false,
@@ -1355,6 +1361,7 @@
     "home/.apm": 448,
     "home/.apm/codex-instructions": 509,
     "home/.config": 448,
+    "home/.local": 448,
     "home@macos/.config/karabiner": 448,
     "home@macos/.config/karabiner/assets/complex_modifications": 448,
     "home@macos/bin/daily-routine": 448

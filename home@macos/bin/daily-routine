@@ -98,7 +98,11 @@ class DailyRoutine
         wrapupでは既存dailyのログと照合し未記録の事実だけを抽出する。
         最終JSONの note に #{kind == 'wrapup' ? '追加するログの箇条書きだけ' : '新規dailyのMarkdown全文'} を入れる。
         wrapupの各行は '- HH:MM カテゴリ: 内容'、時刻不明ならHH:MMを省略可。重複しかなければ空文字。
-        todayは ## 前日からの引き継ぎ / ## 昨日やったこと / ## ログ。h1は使わない。
+        todayの見出しは順に ## 考えたこと / ## 打ち合わせ / ## AIとの会話 / ## 前日からの引き継ぎ / ## 昨日やったこと / ## ログ。h1は使わない。
+        ## 考えたこと はasonasが書く欄なので見出しだけを置き、本文を書かない。
+        ## 打ち合わせ には ![[Daily.base#打ち合わせ]]、## AIとの会話 には ![[Daily.base#会話]] の1行だけを置く。
+        ## ログ は最後の見出しにする。今日分の会議リンクは ## ログ に '- HH:MM MTG: [[Kikimimi/...|会議名]]' で書く。--- の前後には空行を置く。
+        書式の詳細はtodayスキルのStep 4に従う。wrapupの追記先は ## ログ だけ。
         既存daily (JSON文字列): #{existing.to_json}
         外部ソースが欠けても元のローカル履歴が読めれば制約をwarningsに記録して続ける。
         ローカル履歴も読めず事実を判断できなければ status=blocked とし、空の成功扱いにしない。
@@ -161,6 +165,13 @@ class DailyRoutine
         raise "#{args.first} timed out; see #{log_path}"
       end
     end
+  end
+
+  # wrapup appends until the next h2, so ## ログ must stay last. ## 考えたこと is asonas's own.
+  def today_layout?(note)
+    return false unless note.scan(/^## .*$/).map(&:strip).last == '## ログ'
+    thoughts = note[/^## 考えたこと[ \t]*\n(.*?)(?=^## |\z)/m, 1]
+    thoughts.nil? || thoughts.strip.empty?
   end
 
   def publish(path, state, ledger)
@@ -250,7 +261,7 @@ class DailyRoutine
             result = invoke(kind, date, 'daily', existing)
             raise "Daily blocked: #{result['warnings']}" unless result['status'] == 'done' && result['note'].is_a?(String)
             note = result.fetch('note').strip
-            raise 'Invalid daily content' if note.match?(/^# /) || (kind == 'today' && !note.include?('## ログ'))
+            raise 'Invalid daily content' if note.match?(/^# /) || (kind == 'today' && !today_layout?(note))
             if kind == 'wrapup'
               raise 'Invalid log entries' unless note.lines.all? { |line| line.strip.empty? || line.start_with?('- ') }
               content = existing.empty? ? +"## ログ\n\n" : existing.dup
