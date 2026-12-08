@@ -2,7 +2,8 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc, readTextFile, machines, home, checking, commands } from "herdr";
+import { normalizeStatus, agentTerminal, rowModel, detailModel, parseEventLines, machineTabs, keepAgent, clock } from "./board-rules.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -168,6 +169,15 @@ function icon(p, size, color) {
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
+    this.statuses = new Map();
+    this.events = [];
+    if (props()?.detail) {
+      if (!checking()) {
+        cx.timer.every(3000, cx => this.pollBoard(cx, true));
+        this.pollBoard(cx, true);
+      }
+      return;
+    }
     this.folded = new Set();
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -179,8 +189,100 @@ export default class Agents extends View {
     // Terminal address → { pid, since, checked } of the program it started, and → the agent CLIs running below it
     this.roots = new Map();
     this.procs = new Map();
+    if (checking()) return;
+    cx.timer.every(5000, cx => this.pollBoard(cx));
+    this.pollBoard(cx);
     cx.timer.every(30000, (cx) => cx.notify());
     cx.timer.every(3000, (cx) => this.pollProcs(cx));
+  }
+
+  // Status files are local; remote agents keep their Herdr-only rows.
+  pollBoard(cx, detail = false) {
+    if (checking() || this.boardPolling || (!detail && !window()?.visible)) return;
+    this.boardPolling = true;
+    cx.spawn(async cx => {
+      try {
+        const addresses = detail ? [props().detail] : agents().map(a => a.address);
+        const next = new Map();
+        for (const address of addresses) {
+          let status = null;
+          if (/^[A-Za-z0-9_-]{1,64}$/.test(address)) {
+            try {
+              const text = await readTextFile(`${home()}/.agent-board/status/${address}.json`);
+              if (text !== null) status = normalizeStatus(JSON.parse(text), address);
+            } catch { /* Missing or broken status files have no row data. */ }
+          }
+          next.set(address, status);
+        }
+        let events = this.events;
+        if (detail && /^[A-Za-z0-9_-]{1,64}$/.test(props().detail)) {
+          try {
+            const address = props().detail;
+            const r = await exec("/bin/sh", ["-c", 'grep -F -- "$1" "$2" | tail -n 300', "sh", `"agent":"${address}"`, `${home()}/.agent-board/events.jsonl`], { timeout: 5000 });
+            if ((r.code === 0 || r.code === 1) && !r.stderr) events = parseEventLines(r.stdout, address);
+          } catch { /* Keep the last good timeline. */ }
+        }
+        const key = JSON.stringify([[...next], events]);
+        this.statuses = next;
+        this.events = events;
+        if (key !== this.boardKey) {
+          this.boardKey = key;
+          cx.notify();
+        }
+      } finally { this.boardPolling = false; }
+    });
+  }
+
+  details(address) {
+    openOverlay({ mod: "agent-tree", kind: "dialog", width: 440, height: 640, props: { detail: address } });
+  }
+
+  openLink(url, cx) {
+    if (commands().some(c => c.name === "url.open")) run("url.open", { url });
+    else cx.spawn(async () => { try { await exec("/usr/bin/open", [url]); } catch { /* The link remains available to retry. */ } });
+  }
+
+  detail(t) {
+    const address = props().detail;
+    const agent = agents().find(a => a.address === address) ?? { address };
+    const term = agentTerminal(agent, terminals().find(a => a.address === address));
+    const status = this.statuses.get(address) ?? null;
+    const m = detailModel({ status, term, events: this.events, now: Date.now(), home: home() });
+    const heading = text => div().text_size(11).text_color(t.dim).child(text);
+    const section = () => v_flex().flex_none().px(22).py(18).gap(12).border_t(1).border_color(t.border);
+    const tone = word => t[{ ok: "done", bad: "blocked", you: "blocked", run: "working", wait: "working" }[word]] ?? t.dim;
+    return v_flex().size_full().min_h(0).bg(t.surface).text_color(t.foreground).text_size(13)
+      .child(h_flex().flex_none().px(22).py(16).gap(8).items_center()
+        .child(div().size(7).rounded(4).bg(t[term.status.state] ?? t.dim))
+        .child(div().flex_1().min_w(0).truncate().child(`${m.name || agent.title || address}${term.cwd ? ` · ${basename(term.cwd)}` : ""}`))
+        .child(div().text_size(11).text_color(t.dim).child(m.stateWord || ""))
+        .child(div().id("detail-close").p(3).cursor_pointer().on_click(() => closeOverlay(props().overlay)).child(svg("mods/workspace-chrome/x.svg").size(14).text_color(t.dim))))
+      .child(v_flex().id("board-detail-scroll").flex_1().min_h(0).overflow_y_scrollbar()
+        .when(Boolean(status), el => el.child(section()
+          .child(div().text_size(18).font_semibold().child(m.task || m.name || agent.title || address))
+          .when(Boolean(m.line), el => el.child(div().text_color(t.muted).child(m.line)))))
+        .when(!status, el => el.child(section().child(div().text_color(t.muted).child("No status file yet"))))
+        .when(Boolean(status), el => el.child(section()
+          .child(h_flex().gap(10).items_center().child(heading("TASKS"))
+            .child(div().flex_1().h(4).rounded(2).bg(t.border).child(div().h(4).w(`${m.percent ?? 0}%`).rounded(2).bg(t.done)))
+            .child(div().text_size(11).text_color(t.dim).child(`${m.progress.done}/${m.progress.total}${m.percent !== null ? ` · ${m.percent}%` : ""}`)))
+          .children(m.tasks.map(task => h_flex().flex_none().gap(10).pl(task.depth * 16)
+            .child(div().w(14).text_color(task.status === "active" ? t.working : t[task.status] ?? t.dim).child(task.mark))
+            .child(v_flex().flex_1().min_w(0).child(div().child(task.title))
+              .when(Boolean(task.note) && ["active", "blocked"].includes(task.status), el => el.child(div().text_size(12).text_color(t.dim).child(task.note))))))))
+        .when(Boolean(m.ask), el => el.child(section().child(heading("ASKS YOU")).child(div().text_color(t.blocked).child(m.ask))))
+        .when(Boolean(m.waiting), el => el.child(section().child(heading("WAITING ON")).child(div().text_color(t.working).child(`${m.waiting?.who ?? "someone"} · ${m.waiting?.what}`))))
+        .when(m.links.length > 0, el => el.child(section().child(heading("ISSUES & LINKS"))
+          .children(m.links.map((link, i) => div().id(`detail-link-${i}`).text_color(t.accent).cursor_pointer().on_click((_e, cx) => this.openLink(link.url, cx)).child(`${link.label}${link.state ? ` · ${link.state}` : ""}`)))))
+        .child(section().child(heading("FACTS")).children(m.facts.map(f => h_flex().gap(12).items_start()
+          .child(div().w(84).flex_none().text_color(t.dim).child(f.label))
+          .child(div().flex_1().min_w(0).child(f.value || "—")))))
+        .when(m.timeline.length > 0, el => el.child(section().child(heading("TIMELINE"))
+          .children(m.timeline.slice(0, 15).map(line => h_flex().gap(10).items_start()
+            .child(div().flex_none().text_size(11).text_color(t.dim).child(clock(line.at)))
+            .child(v_flex().flex_1().min_w(0)
+              .child(div().text_color(tone(line.tone)).child([line.label, line.text].filter(Boolean).join(" ")))
+              .when(Boolean(line.note), el => el.child(div().text_size(12).text_color(t.dim).child(line.note)))))))));
   }
 
   pollProcs(cx) {
@@ -435,9 +537,12 @@ export default class Agents extends View {
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.detail) return this.detail(t);
     const collapsed = narrow();
     const sort = sortOf();
-    let list = agents();
+    const tabsForMachines = machineTabs(machines(), window()?.platform);
+    const selectedMachine = shared("agents.machine") ?? "all";
+    let list = agents().filter(a => !tabsForMachines.length || keepAgent(a.address, selectedMachine));
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.migratePins(all);
@@ -565,10 +670,18 @@ export default class Agents extends View {
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const raw = all.find(x => x.address === a.address);
+      const term = { ...agentTerminal(a, raw), argv: raw?.argv };
+      const model = rowModel({ agent: a, term, status: this.statuses.get(a.address), spaceName: a.space_name, now });
+      const colors = { lane: t.accent, dim: t.dim, progress: t.done, blocked: t.blocked, waiting: t.working };
+      const details = div().id(`details-${a.address}`).p(2).rounded(4).text_color(t.dim).cursor_pointer()
+        .tooltip("Details").hover(el => el.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => { cx.stop_propagation(); this.details(a.address); })
+        .child(svg("mods/workspace-chrome/file-text.svg").size(13));
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
-        .h(30)
+        .h(46)
         .flex_none()
         .rounded(8)
         .items_center()
@@ -582,18 +695,24 @@ export default class Agents extends View {
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.details(a.address); })
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
           })).child(pic)))
-        .child(h_flex().flex_1().min_w(0).gap(5).items_center()
-          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
-          .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
+        .child(v_flex().flex_1().min_w(0).gap(3)
+          .child(h_flex().min_w(0).gap(5).items_center()
+            .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(model.title || name))
+            .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
+          .child(h_flex().min_w(0).overflow_hidden().text_size(11.5).children(model.meta.flatMap((item, i) => [
+            ...(i ? [div().flex_none().text_color(t.dim).child(" · ")] : []),
+            div().flex_none().text_color(colors[item.tone]).child(item.text),
+          ]))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
+        .when(this.hovered === a.address, el => el.child(details).child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .child(this.status(t, a, byPriority && !isPinned));
     };
@@ -657,6 +776,11 @@ export default class Agents extends View {
             .items_center()
             .justify_between()
             .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
+            .when(tabsForMachines.length > 0, el => el.child(h_flex().gap(1).p(2).rounded(7).border(1).border_color(t.border)
+              .children(tabsForMachines.map(tab => div().id(`machine-${tab.id}`).px(6).py(3).rounded(5).text_size(10.5)
+                .text_color(selectedMachine === tab.id ? t.foreground : t.dim)
+                .when(selectedMachine === tab.id, el => el.bg(t.raised))
+                .cursor_pointer().on_click(() => setShared("agents.machine", tab.id)).child(tab.label)))))
             .child(
               div()
                 .id("ag-sort")
