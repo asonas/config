@@ -240,6 +240,20 @@
       ]
     },
     {
+      "path": "home/.config/herdr-app/mods/agent-tree/board-rules.js",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [
+            "macos"
+          ],
+          "profile": null,
+          "default": false
+        }
+      ]
+    },
+    {
       "path": "home/.config/herdr-app/mods/agent-tree/main.js",
       "autosave": true,
       "encrypt": false,

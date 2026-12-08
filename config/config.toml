@@ -128,6 +128,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/herdr-app/keys.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/layouts/asonas.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/layouts/asonas.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/agent-tree/board-rules.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/agent-tree/main.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/agent-tree/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/focus-attention/main.js" = { mode = "track", variants = [{ os = "macos" }] }
