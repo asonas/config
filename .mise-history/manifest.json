@@ -1015,6 +1015,12 @@
       ]
     },
     {
+      "path": "home/.local/bin/herdr-resume",
+      "autosave": true,
+      "encrypt": false,
+      "variants": []
+    },
+    {
       "path": "home/.local/share/chromium-extensions/emacs-text-navigation",
       "autosave": true,
       "encrypt": false,

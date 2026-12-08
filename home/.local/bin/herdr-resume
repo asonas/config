@@ -1,0 +1,169 @@
+#!/bin/bash
+# herdr-core のターミナルで動くコーディングエージェントの再開コマンドを、
+# OSC 7577 (Program Resume Protocol) で core に伝える。再起動やクラッシュの後、
+# core はそのコマンドで同じペイン・同じフォルダに会話を復帰させる。
+# 参考: github.com/mikhailsal/herdr-agent-resume と herdr-core の
+# crates/herdr-core/src/resume/protocol.rs。
+#
+#   herdr-resume hook claude   Claude Code の SessionStart / UserPromptSubmit hook
+#   herdr-resume hook codex    Codex の SessionStart / UserPromptSubmit hook
+#   herdr-resume run codex ARGV...
+#       core が復帰させる時に実行するラッパー。自分の pid で同じコマンドを報告し直してから
+#       ARGV を exec する。Codex は再開後、最初のプロンプトまで hook を実行しないため、
+#       これがないと、その間に 2 回目の再起動が起きた時に復帰できない。
+#
+# hook の stdout はエージェントのコンテキストに入るため何も出力せず、常に exit 0 で終わる。
+# HERDR_RESUME_LOG にファイルパスを設定すると、送った内容を記録する。
+
+set -u
+
+SELF="${HOME}/.local/bin/herdr-resume"
+
+log() {
+	[ -n "${HERDR_RESUME_LOG:-}" ] || return 0
+	printf '%s %s\n' "$(date '+%F %T')" "$*" >>"${HERDR_RESUME_LOG}" 2>/dev/null
+}
+
+# 起動し直す時にも付けたいフラグ。"名前:引数の数" で書く。
+flag_spec() {
+	case "$1" in
+		claude)
+			echo " --permission-mode:1 --model:1 --effort:1 --fallback-model:1 --agent:1 --add-dir:1" \
+				"--settings:1 --mcp-config:1 --strict-mcp-config:0 --chrome:0 --no-chrome:0 --ide:0" \
+				"--verbose:0 --dangerously-skip-permissions:0 --allow-dangerously-skip-permissions:0 "
+			;;
+		codex)
+			echo " --yolo:0 --dangerously-bypass-approvals-and-sandbox:0 --full-auto:0 --search:0" \
+				"-m:1 --model:1 -s:1 --sandbox:1 -a:1 --ask-for-approval:1 -p:1 --profile:1 -c:1" \
+				"--config:1 --enable:1 --disable:1 --add-dir:1 --oss:0 --local-provider:1 --no-alt-screen:0 "
+			;;
+	esac
+}
+
+# report PID CWD ARGV... : PID のプロセスの端末に、署名付きの再開コマンドを書く。
+# hook には制御端末がないので /dev/tty ではなく、エージェントの端末デバイスに書く。
+report() {
+	local owner=$1 cwd=$2 tty enc="" body sum a
+	shift 2
+	tty=$(ps -o tty= -p "${owner}" 2>/dev/null | tr -d ' ')
+	case "${tty}" in
+		"" | \?*) return 0 ;;
+	esac
+	b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+	for a in "$@"; do
+		enc+="${enc:+,}$(b64 "${a}")"
+	done
+	body="pid=${owner}:time=$(date +%s):argv=${enc}"
+	[ -n "${cwd}" ] && body+=":cwd=$(b64 "${cwd}")"
+	sum=$(printf '%s:%s' "${body}" "${OSC7577_TOKEN}" | shasum -a 256)
+	printf '\033]7577;%s:mac=%s\033\\' "${body}" "${sum%% *}" >>"/dev/${tty}" 2>/dev/null
+	log "terminal=${HC_TERMINAL_ID} owner=${owner} tty=${tty} argv=$* cwd=${cwd}"
+}
+
+hook() {
+	local agent=$1 input event session transcript cwd
+	input=$(cat)
+	command -v jq >/dev/null 2>&1 || return 0
+	event=$(jq -r '.hook_event_name // empty' <<<"${input}" 2>/dev/null)
+	session=$(jq -r '.session_id // empty' <<<"${input}" 2>/dev/null)
+	transcript=$(jq -r '.transcript_path // empty' <<<"${input}" 2>/dev/null)
+	cwd=$(jq -r '.cwd // empty' <<<"${input}" 2>/dev/null)
+	[ "${agent}" = claude ] && cwd=${CLAUDE_PROJECT_DIR:-${cwd}}
+	[ -n "${session}" ] || return 0
+
+	# hook を起動したエージェント本体を親方向にたどって探す。
+	# 報告に載せる pid はエージェント本体でなければならない。hook のシェルの pid を
+	# 載せると、hook が終わって約 2 秒後に core が記録を捨てる。
+	local pid=${PPID} owner="" comm i=0
+	while [ "${pid:-0}" -gt 1 ] && [ ${i} -lt 8 ]; do
+		comm=$(ps -o comm= -p "${pid}" 2>/dev/null)
+		if [ "${comm##*/}" = "${agent}" ]; then
+			owner=${pid}
+			break
+		fi
+		pid=$(ps -o ppid= -p "${pid}" 2>/dev/null | tr -d ' ')
+		i=$((i + 1))
+	done
+	[ -n "${owner}" ] || return 0
+
+	# エージェントの起動引数から、残すフラグだけを取り出す。
+	# macOS の ps は引数を空白で連結するため、空白を含む値は分かれる。
+	local spec a name pair seen="" SEP=$'\037' j=1
+	local -a args=() flags=()
+	spec=$(flag_spec "${agent}")
+	read -r -a args <<<"$(ps -ww -o args= -p "${owner}" 2>/dev/null)"
+	while [ ${j} -lt ${#args[@]} ]; do
+		a=${args[j]}
+		case "${agent}:${a}" in
+			claude:-p | claude:--print) return 0 ;; # 非対話の claude は対象外
+			codex:exec | codex:e | codex:review) return 0 ;; # 非対話の codex は対象外
+		esac
+		name=${a%%=*}
+		pair=""
+		if [[ "${spec}" == *" ${name}:0 "* && "${a}" == "${name}" ]]; then
+			pair=${a}
+		elif [[ "${spec}" == *" ${name}:1 "* ]]; then
+			if [[ "${a}" == *=* ]]; then
+				pair=${a}
+			elif [ $((j + 1)) -lt ${#args[@]} ]; then
+				pair="${a}${SEP}${args[j + 1]}"
+				j=$((j + 1))
+			fi
+		fi
+		# alias claude='claude --permission-mode auto' のように、同じフラグが
+		# 二重に付いていることがあるので、同じものは一度だけ残す。
+		if [ -n "${pair}" ] && [[ "${seen}" != *"${SEP}${SEP}${pair}${SEP}${SEP}"* ]]; then
+			seen+="${SEP}${SEP}${pair}${SEP}${SEP}"
+			flags+=("${pair%%"${SEP}"*}")
+			[[ "${pair}" == *"${SEP}"* ]] && flags+=("${pair#*"${SEP}"}")
+		fi
+		j=$((j + 1))
+	done
+
+	local -a argv=()
+	case "${agent}" in
+		claude)
+			# Claude は再開時に SessionStart を実行して自分で報告し直すので、ラッパーは不要。
+			# 最初のプロンプトまで transcript は空で --resume では開けないため、新しく起動させる。
+			argv=(claude ${flags[@]+"${flags[@]}"})
+			if ! [ "${event}" = SessionStart ] || [ -z "${transcript}" ] || [ -s "${transcript}" ]; then
+				argv+=(--resume "${session}")
+			fi
+			;;
+		codex)
+			# 共有バックグラウンドサーバー (app-server daemon) につながった Codex は、
+			# hook がターミナルの外で動いて報告できない。再開時は --no-daemon を付ける。
+			argv=("${SELF}" run codex codex resume --no-daemon ${flags[@]+"${flags[@]}"} "${session}")
+			;;
+	esac
+	report "${owner}" "${cwd}" "${argv[@]}"
+}
+
+in_herdr() {
+	[ -n "${HC_TERMINAL_ID:-}" ] && [ -n "${OSC7577_TOKEN:-}" ]
+}
+
+case "${1:-}" in
+	hook)
+		case "${2:-}" in
+			claude | codex) in_herdr && hook "$2" 2>/dev/null ;;
+			*) cat >/dev/null ;;
+		esac
+		exit 0
+		;;
+	run)
+		[ $# -ge 3 ] || {
+			echo "usage: herdr-resume run <agent> <command...>" >&2
+			exit 2
+		}
+		agent=$2
+		shift 2
+		# exec するので、このプロセスの pid がそのままエージェントの pid になる。
+		in_herdr && report $$ "${PWD}" "${SELF}" run "${agent}" "$@" 2>/dev/null
+		exec "$@"
+		;;
+	*)
+		echo "usage: herdr-resume hook <claude|codex> | herdr-resume run <agent> <command...>" >&2
+		exit 2
+		;;
+esac
