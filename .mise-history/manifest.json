@@ -240,6 +240,20 @@
       ]
     },
     {
+      "path": "home/.config/herdr-app/mods/agent-tree/board-rules.js",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [
+            "macos"
+          ],
+          "profile": null,
+          "default": false
+        }
+      ]
+    },
+    {
       "path": "home/.config/herdr-app/mods/agent-tree/main.js",
       "autosave": true,
       "encrypt": false,
@@ -311,104 +325,6 @@
     },
     {
       "path": "home/.config/herdr-app/mods/legacy-prefix/mod.json",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [
-            "macos"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
-      "path": "home/.config/herdr-app/mods/my-prs/check.svg",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [
-            "macos"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
-      "path": "home/.config/herdr-app/mods/my-prs/copy.svg",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [
-            "macos"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
-      "path": "home/.config/herdr-app/mods/my-prs/main.js",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [
-            "macos"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
-      "path": "home/.config/herdr-app/mods/my-prs/mod.json",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [
-            "macos"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
-      "path": "home/.config/herdr-app/mods/my-prs/refresh.svg",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [
-            "macos"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
-      "path": "home/.config/herdr-app/mods/my-prs/snooze.svg",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [
-            "macos"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
-      "path": "home/.config/herdr-app/mods/my-prs/unsnooze.svg",
       "autosave": true,
       "encrypt": false,
       "variants": [

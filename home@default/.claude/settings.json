@@ -125,19 +125,22 @@
       "source": {
         "source": "github",
         "repo": "laiso/cman"
-      }
+      },
+      "autoUpdate": true
     },
     "crit": {
       "source": {
         "source": "github",
         "repo": "tomasz-tomczyk/crit"
-      }
+      },
+      "autoUpdate": true
     },
     "cursor-plugins": {
       "source": {
         "source": "github",
         "repo": "cursor/plugins"
-      }
+      },
+      "autoUpdate": true
     },
     "shokai-agent-skills": {
       "source": {
