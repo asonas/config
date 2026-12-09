@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, home, checking, watchFolder } from "herdr";
+import { exec, theme, home, checking, watchFolder, notify } from "herdr";
 
 // yarukoto の開いている項目を、状態ごとの欄に分けて並べる。
 // 項目は Vault の yarukoto/ に 1 件 1 ファイルで置かれ、Obsidian Sync で届く。
@@ -99,7 +99,39 @@ export default class Yarukoto extends View {
   open(item, cx) {
     const target = item.kind === "read-later" && /^https?:\/\//.test(item.url || "")
       ? item.url
-      : `obsidian://open?vault=${VAULT}&file=${encodeURIComponent(`yarukoto/${item.id}`)}`;
+      : this.noteUrl(item);
+    this.openTarget(target, cx);
+  }
+
+  noteUrl(item) {
+    return `obsidian://open?vault=${VAULT}&file=${encodeURIComponent(`yarukoto/${item.id}`)}`;
+  }
+
+  // 項目ノートのファイル名が ID なので、エージェントに渡すときはこれを貼る。
+  copyId(item, cx) {
+    cx.spawn(async (cx) => {
+      try {
+        const result = await exec("/bin/sh", ["-c", 'printf %s "$1" | /usr/bin/pbcopy', "sh", item.id]);
+        if (result.code !== 0) throw new Error();
+        notify({ title: "ID をコピーしました", body: item.id, level: "success", timeout: 2000 });
+      } catch {
+        this.error = "ID をコピーできませんでした。";
+        if (!this.closed) cx.notify();
+      }
+    });
+  }
+
+  // 行のクリックとは別に動かすため、押されたらその先へ伝えない。
+  rowButton(id, icon, tip, action) {
+    const t = theme();
+    return div().id(id).flex_none().p(2).rounded(4).text_color(t.dim).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(tip)
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
+      .child(svg(icon).size(12));
+  }
+
+  openTarget(target, cx) {
     cx.spawn(async (cx) => {
       try {
         const result = await exec("/usr/bin/open", [target]);
@@ -144,8 +176,14 @@ export default class Yarukoto extends View {
       ? h_flex().gap(5).items_center().min_w(0)
         .child(image("mods/yarukoto/things.png").size(13).flex_none()).child(title.min_w(0))
       : title;
+    const buttons = h_flex().flex_none().gap(1).items_center()
+      .child(this.rowButton(`yk-note-${item.id}`, "mods/yarukoto/note.svg", "Obsidian で開く",
+        (cx) => this.openTarget(this.noteUrl(item), cx)))
+      .child(this.rowButton(`yk-copy-${item.id}`, "mods/yarukoto/copy.svg", `ID をコピー（${item.id}）`,
+        (cx) => this.copyId(item, cx)));
     return body
-      .child(head)
+      .child(h_flex().gap(4).items_center().min_w(0)
+        .child(div().flex_1().min_w(0).child(head)).child(buttons))
       .child(h_flex().gap(6).text_size(10.5).text_color(t.dim).overflow_hidden().children(this.meta(item)));
   }
 
