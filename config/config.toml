@@ -12,7 +12,7 @@ colima = { version = "latest", os = ["linux", "macos"] }
 "github:tokuhirom/mdroll" = "latest"
 aws-cli = { version = "latest", symlink_bins = "true" }
 codex = "latest"
-watchexec = "latest"
+watchexec = "2.8.0"
 claude = "latest"
 "npm:@tobilu/qmd" = "latest"
 "npm:pnpm" = "12.9.1"
