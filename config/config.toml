@@ -54,24 +54,6 @@ dir = "~"
 raw = true
 run = ["mise upgrade", { task = "agents:update" }]
 
-[tasks."tokeneconomizer:update"]
-description = "Update TokenEconomizer for Codex"
-# Reinstall the Codex plugin only when its Codex-facing files change: reinstalling replaces the
-# plugin cache and breaks hooks in running sessions (openai/codex#31383). The core Python package
-# is loaded from this checkout, so `git pull` alone updates it.
-run = '''
-set -e
-repo="$HOME/ghq/github.com/microsoft/TokenEconomizer"
-before=$(git -C "$repo" rev-parse HEAD)
-git -C "$repo" pull --ff-only
-if git -C "$repo" diff --quiet "$before" HEAD -- plugin/.codex-plugin plugin/hooks/codex-hooks.json plugin/scripts plugin/codex-skills; then
-  echo "TokenEconomizer: Codex plugin files unchanged, skipping codex plugin add"
-else
-  codex plugin add tokeneconomizer@tokeneconomizer
-  echo "TokenEconomizer: plugin reinstalled. Restart running Codex sessions."
-fi
-'''
-
 # Install also retires what APM deployed earlier, so it is safe to run on a
 # machine that still has APM-managed skills.
 [tasks."agents:install"]
