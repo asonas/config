@@ -21,7 +21,17 @@ const SECTIONS = [
   // watch に Issue などを持つ作業は、相手の返事を待っている。返事が来て手が戻ったら watch= で外す。
   { title: "相手待ち", attention: false, claimFirst: true,
     match: (i) => i.kind === "task" && (i.status === "todo" || i.status === "doing") && isWatching(i) },
+  // 条件が満たされるまで寝かせてある項目。yarukoto watch が条件を確かめて、やることに戻す。
+  { title: "寝かせ中", attention: false, match: (i) => i.status === "snoozed" },
 ];
+
+// 寝かせ中の項目が何を待っているか。自然文があればそれを、無ければ条件を短く示す。
+function wakeSummary(wake) {
+  if (!wake || typeof wake !== "object") return "";
+  if (wake.note) return String(wake.note);
+  return [wake.at && `${wake.at} 以降`, wake.mail && "メール", wake.calendar && "予定", wake.slack && "Slack"]
+    .filter(Boolean).join("・");
+}
 
 const AREA_LABEL = { work: "仕事", personal: "個人", unsorted: "未分類" };
 
@@ -153,6 +163,7 @@ export default class Yarukoto extends View {
       const color = item.due < d ? t.ansi1 : item.due === d ? t.ansi3 : t.dim;
       parts.push(div().text_color(color).child(`期日 ${item.due.slice(5).replace("-", "/")}`));
     }
+    if (item.status === "snoozed" && wakeSummary(item.wake)) parts.push(div().truncate().child(wakeSummary(item.wake)));
     if (item.lead) parts.push(div().child(item.lead));
     if (item.repo) parts.push(div().truncate().child(item.repo));
     return parts;
