@@ -117,8 +117,7 @@
     "unconventional-simplification@shokai-agent-skills": true,
     "modern-web-guidance@googlechrome": true,
     "asonas@asonas-skills": true,
-    "obsidian@obsidian-skills": true,
-    "tokeneconomizer@tokeneconomizer": true
+    "obsidian@obsidian-skills": true
   },
   "extraKnownMarketplaces": {
     "cman": {
@@ -166,12 +165,6 @@
       "source": {
         "source": "github",
         "repo": "obsidianmd/obsidian-skills"
-      }
-    },
-    "tokeneconomizer": {
-      "source": {
-        "source": "directory",
-        "path": "/Users/yuya-fujiwara/ghq/github.com/microsoft/TokenEconomizer"
       }
     }
   },
