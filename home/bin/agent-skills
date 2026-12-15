@@ -20,20 +20,21 @@ MARKETPLACE = { source: 'asonas/skills', name: 'asonas-skills', plugin: 'asonas@
 # Vault-specific rules stay in the asonas plugin's obsidian-vault skill.
 OBSIDIAN_MARKETPLACE = { source: 'obsidianmd/obsidian-skills', name: 'obsidian-skills',
                          plugin: 'obsidian@obsidian-skills' }.freeze
-PLUGIN_MARKETPLACES = [MARKETPLACE, OBSIDIAN_MARKETPLACE].freeze
+# Matt Pocock's skills (https://www.aihero.dev/skills). Both agents update the
+# plugin by themselves. Claude gets it from Anthropic's official marketplace,
+# which has auto-update on by default; Codex gets it from the author's repository.
+MATTPOCOCK_MARKETPLACE = { source: 'mattpocock/skills', name: 'mattpocock', plugin: 'mattpocock-skills@mattpocock',
+                           claude: { source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official',
+                                     plugin: 'mattpocock-skills@claude-plugins-official' } }.freeze
+PLUGIN_MARKETPLACES = [MARKETPLACE, OBSIDIAN_MARKETPLACE, MATTPOCOCK_MARKETPLACE].freeze
+
+# Repositories once installed with `npx skills` and now installed as plugins.
+# Their old copies are removed so that no skill is listed twice.
+REPLACED_BY_PLUGIN = %w[mattpocock/skills].freeze
 
 # `npx skills add` arguments. Skills already provided by a Claude plugin
 # (statechart comes with pstack) are installed for Codex only.
 THIRD_PARTY = [
-  { repo: 'mattpocock/skills', agents: %w[claude-code codex],
-    skills: %w[ask-matt code-review codebase-design diagnosing-bugs domain-modeling grill-me grill-with-docs
-               grilling handoff implement implement-spec improve-codebase-architecture pr prototype research
-               retro setup-matt-pocock-skills tdd teach to-questionnaire to-spec to-tickets triage wait-what
-               wayfinder wizard writing-for-agents] },
-  { repo: 'emilkowalski/skills', agents: %w[claude-code codex],
-    skills: %w[animate animate-expo animation-performance animation-vocabulary apple-design ask-sonner break-ui
-               emil-design-eng find-animation-opportunities improve-animations mobile-native pick-ui-library
-               review-animations write-swift] },
   { repo: 'yusukebe/ax', agents: %w[claude-code codex], skills: %w[ax] },
   { repo: 'herdrdev/herdr-core', agents: %w[claude-code codex], skills: %w[herdr-core] },
   { repo: 'shibayu36/agent-skills', agents: %w[claude-code codex], skills: %w[core-message-writing] },
@@ -141,18 +142,32 @@ end
 
 def plugins(update:)
   PLUGIN_MARKETPLACES.each { |market| plugin(market, update: update) }
+  remove_replaced_skills
 end
 
+def remove_replaced_skills
+  lock = File.join(HOME, '.agents/.skill-lock.json')
+  return unless File.file?(lock)
+
+  skills = JSON.parse(File.read(lock)).fetch('skills', {})
+  names = skills.select { |_name, entry| REPLACED_BY_PLUGIN.include?(entry['source']) }.keys
+  return if names.empty?
+
+  run!('npx', '--yes', 'skills', 'remove', *names, '--global', '--yes', env: NPX_ENV)
+end
+
+# A marketplace's :claude entry overrides the source, name and plugin for Claude.
 def plugin(market, update:)
+  claude = market.fetch(:claude, market)
   claude_markets = capture('claude', 'plugin', 'marketplace', 'list')
-  run!('claude', 'plugin', 'marketplace', 'add', market[:source]) unless claude_markets.include?(market[:name])
-  if capture('claude', 'plugin', 'list').include?(market[:plugin])
+  run!('claude', 'plugin', 'marketplace', 'add', claude[:source]) unless claude_markets.include?(claude[:name])
+  if capture('claude', 'plugin', 'list').include?(claude[:plugin])
     if update
-      run!('claude', 'plugin', 'marketplace', 'update', market[:name])
-      run!('claude', 'plugin', 'update', market[:plugin])
+      run!('claude', 'plugin', 'marketplace', 'update', claude[:name])
+      run!('claude', 'plugin', 'update', claude[:plugin])
     end
   else
-    run!('claude', 'plugin', 'install', market[:plugin])
+    run!('claude', 'plugin', 'install', claude[:plugin])
   end
 
   codex_markets = capture('codex', 'plugin', 'marketplace', 'list')
