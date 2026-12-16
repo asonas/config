@@ -84,13 +84,8 @@ description = "Install pinned Herdr plugins"
 dir = "~"
 run = "ruby \"$HOME/bin/herdr-plugins-apply\""
 
-[tasks."herdr:mods"]
-description = "Install npm dependencies for the Herdr Summary mod renderer"
-dir = "~"
-run = 'd="$HOME/.config/herdr-app/mods/summary/render"; if [ -f "$d/package-lock.json" ]; then npm ci --prefix "$d" --no-audit --no-fund; else echo "Herdr Summary mod is not deployed; skipping"; fi'
-
 [tasks.bootstrap]
-run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "herdr:mods" }]
+run = [{ task = "agents:install" }, { task = "herdr:plugins" }]
 run_windows = [{ task = "agents:install" }]
 
 # Track authored sources only. Generated agent outputs and mixed-state
