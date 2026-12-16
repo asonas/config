@@ -2,13 +2,13 @@
 // 終わったときに summarize.sh（要約役は haiku）を走らせ、書き出された current.json をここで描く。
 // 並びは Orca の Activity パネルにならい、まず「いまどうなっているか」と「あなたが決めること」を出す。
 //   状態の行（ターミナルの状態から毎回作る）→ 目的 → 決めること（押すとペインに送る）→ いま →
-//   待っているもの → リンク → サブエージェント（ターミナルから毎回読む）→ 作業の流れ → 方針 → 判断
+//   待っているもの → リンク → サブエージェント（ターミナルから毎回読む）→ 作業の流れ（状態ごと）→ 方針 → 判断
 // 要約の中身の組み立ては render/compose.mjs と render/panel.mjs。
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, hc, run, commands, theme, focused, terminals, panes, home, checking, readTextFile, watchFolder, layout } from "herdr";
-import { statusLine } from "./render/panel.mjs";
+import { groupSteps, statusLine } from "./render/panel.mjs";
 
 const APP = ".config/herdr-app";
 const MIN_SIZE = 11, MAX_SIZE = 24, DEFAULT_SIZE = 15;
@@ -30,6 +30,8 @@ export default class Summary extends View {
     this.view = null;      // current.json の中身
     this.confirm = null;   // { terminal, turn, text }: 送る前に確かめている選択肢
     this.sent = {};        // terminal -> { turn, text, error }: そのターンに送った選択肢
+    this.flowOpen = {};    // "terminal:state" -> 作業の流れのまとまりを開いているか（無ければ既定）
+    this.flowMore = {};    // "terminal:state" -> 先頭だけでなく全部出すか
     this.width = 400;
     this.size = Number(localStorage.getItem("fontSize")) || DEFAULT_SIZE;
     if (checking()) return;
@@ -268,19 +270,42 @@ export default class Summary extends View {
       })];
   }
 
-  flowRows(th, flow) {
+  // 作業の流れは状態ごとにまとめる。まとまりの見出しを押すと開け閉めでき、長いまとまりは
+  // 先頭だけ出して「ほか N 件」で残りを開く。開け閉めはターミナルごとに覚える。
+  flowRows(th, flow, terminal) {
     const s = this.size;
     const rows = [];
-    const walk = (steps, depth) => steps.forEach((step, i) => {
+    const stepRow = (step, number, depth) => {
       const mark = STEP_MARK[step.state] ?? STEP_MARK.pending;
-      rows.push(h_flex().items_start().gap(s * 0.4).pl(depth * s * 1.6).text_size(s)
-        .child(div().flex_none().min_w(s * 1.4).text_color(th.dim).child(`${i + 1}.`))
+      rows.push(h_flex().items_start().gap(s * 0.4).pl(depth * s * 1.6 + s * 0.4).text_size(s)
+        .child(div().flex_none().min_w(s * 1.4).text_color(th.dim).child(`${number}.`))
         .child(div().flex_none().child(mark))
         .child(div().flex_1().min_w(0).text_color(step.state === "pending" ? th.dim : th.foreground)
           .when(step.state === "active", (el) => el.font_bold()).child(step.text)));
-      if (step.children?.length) walk(step.children, depth + 1);
-    });
-    walk(flow.steps, 0);
+      (step.children ?? []).forEach((kid, i) => stepRow(kid, i + 1, depth + 1));
+    };
+    for (const group of groupSteps(flow.steps)) {
+      const key = `${terminal}:${group.state}`;
+      const open = this.flowOpen[key] ?? !group.collapsed;
+      const more = this.flowMore[key] ?? false;
+      const color = { blocked: th.blocked ?? th.ansi3, active: th.working ?? th.accent }[group.state] ?? th.dim;
+      rows.push(h_flex().id(`flow-${group.state}`).pt(s * 0.3).gap(6).items_center().cursor_pointer()
+        .hover((st) => st.opacity(0.8)).tooltip(open ? "畳む" : "開く")
+        .on_click((_e, cx) => { this.flowOpen[key] = !open; cx.notify(); })
+        .child(div().flex_none().min_w(s * 0.9).text_size(s * 0.8).text_color(th.dim).child(open ? "▾" : "▸"))
+        .child(div().text_size(s * 0.9).font_semibold().text_color(color).child(group.label))
+        .child(div().text_size(s * 0.85).text_color(th.dim).child(`${group.items.length} 件`)));
+      if (!open) continue;
+      const shown = more ? group.items : group.items.slice(0, group.limit);
+      shown.forEach(({ index, step }) => stepRow(step, index + 1, 0));
+      const rest = group.items.length - shown.length;
+      if (rest > 0) {
+        rows.push(div().id(`flow-more-${group.state}`).pl(s * 1.8).text_size(s * 0.85).text_color(th.accent)
+          .cursor_pointer().hover((st) => st.opacity(0.8))
+          .on_click((_e, cx) => { this.flowMore[key] = true; cx.notify(); })
+          .child(`ほか ${rest} 件を見る`));
+      }
+    }
     return [this.heading(th, "作業の流れ", flow.total ? `${flow.done}/${flow.total}` : ""), ...rows];
   }
 
@@ -315,7 +340,7 @@ export default class Summary extends View {
     }
     if (summary.links?.length) out.push(...this.links(th, summary.links));
     if (subs.length) out.push(...this.subagentRows(th, subs));
-    if (summary.flow?.steps?.length) out.push(...this.flowRows(th, summary.flow));
+    if (summary.flow?.steps?.length) out.push(...this.flowRows(th, summary.flow, target.address));
     if (panel.approach?.length) out.push(this.heading(th, "方針"), ...panel.approach.map((one) => this.bullet(th, one)));
     if (panel.decisions?.length) {
       out.push(this.heading(th, "判断"), ...panel.decisions.map((one) => one.by === "AI"
