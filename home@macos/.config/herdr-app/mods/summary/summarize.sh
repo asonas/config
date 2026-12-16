@@ -70,13 +70,13 @@ input="$dir/work/$safe-input.txt"
     "$node_bin" "$compose" issues "$terminal" | head -3 | while read -r url; do
       kind=issue; [[ "$url" == */pull/* ]] && kind=pr
       printf '<issue url="%s">\n' "$url"
-      gh "$kind" view "$url" --json title,state,body --jq '"\(.title) [\(.state)]\n\(.body)"' 2>/dev/null | head -c 4000 | sed 's|</issue>||g'
+      gh "$kind" view "$url" --json title,state,body --jq '"\(.title) [\(.state)]\n\(.body)"' 2>/dev/null | head -c 4000 | LC_ALL=C sed 's|</issue>||g'
       printf '\n</issue>\n\n'
     done
   fi
   [[ -n "$previous" ]] && printf '<previous>\n%s\n</previous>\n\n' "$previous"
   printf '<transcript>\n'
-  hc read "$terminal" --lines 4000 | tail -c 80000 | sed 's|</transcript>||g'
+  hc read "$terminal" --lines 4000 | tail -c 80000 | LC_ALL=C sed 's|</transcript>||g'
   printf '\n</transcript>\n\n上の記録に合わせて、指定の行形式でパネルを書いてください。\n'
 } > "$input"
 
