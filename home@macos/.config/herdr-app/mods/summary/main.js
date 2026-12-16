@@ -308,7 +308,8 @@ export default class Summary extends View {
       out.push(...this.decisions(th, panel, { terminal: target.address, turn: target.turn, status: target.status, fresh: summary.turn === target.turn }));
     }
     if (panel.now) out.push(this.heading(th, "いま"), this.bullet(th, panel.now));
-    if (panel.wait) {
+    // 待ちは手を止めた時の話なので、エージェントが作業に戻ったら出さない。
+    if (panel.wait && target.status !== "working") {
       out.push(this.heading(th, "待っているもの"),
         this.bullet(th, panel.wait.kind ? `${panel.wait.kind}: ${panel.wait.text}` : panel.wait.text, { mark: "…", markColor: th.dim }));
     }
