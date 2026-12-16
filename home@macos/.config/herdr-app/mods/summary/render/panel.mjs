@@ -1,15 +1,8 @@
 // 要約の中身（パネル）を扱う。要約役のモデルには決まった行形式で書かせ、ここで読み取って
-// Markdown に組み立てる。自由な Markdown を書かせると、節の抜けや図の崩れに気付けないため。
+// Summary の Mod が描く JSON の材料にする。自由な Markdown を書かせると、節の抜けに気付けないため。
 // 要約役が何のモデルでも同じ行形式を返せば読めるよう、モデル固有の出力には頼らない。
 
-export const EMPTY = { goal: null, approach: [], decisions: [], now: null, options: [], steps: [] };
-
-// 作業の流れの各段に付ける状態の印。main.js は、この印で始まる番号付きの項目を段として描く。
-export const STEP_MARK = { done: "✅", active: "🏃‍♂️", blocked: "⛔", pending: "⬜" };
-
-// main.js は、この印で始まる箇条書きを色付きの印として描く。
-export const AI_MARK = "[AI]";
-export const RECOMMENDED_MARK = "★";
+export const EMPTY = { goal: null, approach: [], decisions: [], now: null, asked: false, options: [], wait: null, links: [], steps: [] };
 
 const STEP_STATE = { 済: "done", 今: "active", 未: "pending" };
 const EMPTY_VALUES = new Set(["", "なし", "none", "-"]);
@@ -21,6 +14,8 @@ const values = (text, key) =>
     .filter((line) => line.startsWith(`${key}:`))
     .map((line) => line.slice(key.length + 1).trim())
     .filter((value) => !EMPTY_VALUES.has(value.toLowerCase()));
+
+const split = (value) => value.split("|").map((part) => part.trim());
 
 // 要約役の返事を読む。GOAL も NOW も無い返事は形式が守られていないので null を返す。
 // GOAL だけが抜けた時は前回の目的を引き継ぐ。ほかの項目は毎回書き直させる。
@@ -37,18 +32,35 @@ export function parse(text, before = EMPTY) {
     .slice(0, 6);
   // ASKED は、エージェントが質問して止まっているかを要約役に先に答えさせる行。「いいえ」なら選択肢を捨てる。
   // これが無いと、要約役は完了報告の注意書きを選択肢に作り変えることがある（実際に起きた）。
-  const isAsked = !/^(いいえ|no)/i.test(values(text, "ASKED")[0] ?? "");
-  const options = (isAsked ? values(text, "OPTION") : [])
+  const asked = values(text, "ASKED")[0] ?? "";
+  const options = (/^(いいえ|no)/i.test(asked) ? [] : values(text, "OPTION"))
     .map((value) => {
-      const parts = value.split("|").map((part) => part.trim());
+      const parts = split(value);
       const isRecommended = parts.length > 1 && /^(推奨|recommended)$/i.test(parts.at(-1));
       return { text: (isRecommended ? parts.slice(0, -1) : parts).join(" | "), isRecommended };
     })
     .filter((one) => one.text !== "")
     .slice(0, 4);
+  // WAIT は「何を待っているか」。種類と相手を分けて書かせ、見出しの状態の行に使う。
+  const waitLine = values(text, "WAIT")[0];
+  let wait = null;
+  if (waitLine) {
+    const [kind, ...rest] = split(waitLine);
+    wait = rest.length ? { kind, text: rest.join(" | ") } : { kind: null, text: kind };
+  }
+  // LINK は記録に出てきた PR や Issue の URL。実在するかは verifiedLinks で記録と突き合わせる。
+  const links = values(text, "LINK")
+    .map((value) => {
+      const parts = split(value);
+      const url = parts.find((part) => /^https?:\/\/\S+$/.test(part)) ?? null;
+      const label = parts.filter((part) => part !== url).join(" | ") || url;
+      return url ? { label, url } : null;
+    })
+    .filter(Boolean)
+    .slice(0, 4);
   const steps = values(text, "STEP")
     .map((value) => {
-      const parts = value.split("|").map((part) => part.trim());
+      const parts = split(value);
       const state = STEP_STATE[parts.at(-1)];
       return { text: (state ? parts.slice(0, -1) : parts).join(" | "), state: state ?? "pending" };
     })
@@ -59,13 +71,16 @@ export function parse(text, before = EMPTY) {
     approach: values(text, "APPROACH").slice(0, 4),
     decisions,
     now,
+    asked: /^(はい|yes)/i.test(asked) && options.length > 0,
     options,
+    wait,
+    links,
     steps: steps.length >= 2 ? steps : [],
   };
 }
 
 // 前回のパネルを、要約役に渡す行形式に戻す。渡すのは目的・方針・判断だけにする。
-// いま・決めること・流れは記録の末尾から毎回読み取れる。前回の分を渡すと、
+// いま・決めること・待ち・リンク・流れは記録の末尾から毎回読み取れる。前回の分を渡すと、
 // 一度書いた誤った選択肢を要約役が次の回にも書き続ける（実際に起きた）。
 export function previousLines(panel) {
   return [
@@ -75,15 +90,25 @@ export function previousLines(panel) {
   ].join("\n");
 }
 
-// 作業の流れを番号付きリストにする。段は { text, state, children? } で、children は1段下げて並べる。
-// 記録された計画も要約役の STEP も一本道か親子の入れ子だけなので、図にせずリストで足りる。
-export function stepsList(steps, depth = 0) {
-  return steps
-    .flatMap((step, i) => [
-      `${"   ".repeat(depth)}${i + 1}. ${STEP_MARK[step.state] ?? STEP_MARK.pending} ${step.text}`,
-      ...(step.children?.length ? [stepsList(step.children, depth + 1)] : []),
-    ])
-    .join("\n");
+// 要約役が書いたリンクのうち、要約役に渡した記録に URL がそのまま出てくるものだけを残す。
+// 要約役が URL を作り出しても、パネルには出さない。
+export function verifiedLinks(links, source) {
+  const seen = new Set();
+  return links.filter((link) => {
+    if (seen.has(link.url) || !source.includes(link.url)) return false;
+    seen.add(link.url);
+    return true;
+  });
+}
+
+// 記録された計画のリンクと要約役のリンクを、URL が重ならないようにまとめる。計画の方を先に置く。
+export function mergeLinks(planLinks, panelLinks) {
+  const out = [];
+  for (const link of [...planLinks, ...panelLinks]) {
+    if (!link?.url || out.some((one) => one.url === link.url)) continue;
+    out.push({ label: link.label || link.url, url: link.url, state: link.state ?? null });
+  }
+  return out.slice(0, 6);
 }
 
 const kilo = (count) => (count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count));
@@ -100,19 +125,24 @@ export function spendText(spend) {
   return parts.join(" ");
 }
 
-// 戻ってきた人が最初に知りたい「自分が決めること」を目的のすぐ下に置く。
-// flow は「作業の流れ」の節（見出しとリスト）。呼び出し側が、記録された計画か steps から作る。
-export function toMarkdown(panel, { flow = "", footer = "" } = {}) {
-  const out = [`# ${panel.goal ?? "（目的は読み取れなかった）"}`];
-  const section = (title, items) => {
-    if (items.length) out.push("", `## ${title}`, ...items.map((item) => `- ${item}`));
-  };
-  section("決めること", panel.options.map((one) => (one.isRecommended ? `${RECOMMENDED_MARK} ${one.text}` : one.text)));
-  section("いま", panel.now ? [panel.now] : []);
-  section("方針", panel.approach);
-  section("判断", panel.decisions.map((one) => (one.by === "AI" ? `${AI_MARK} ${one.text}` : one.text)));
-  if (panel.decisions.some((one) => one.by === "AI")) out.push("", "> AI の印は、頼まれずに AI が決めたこと");
-  if (flow) out.push("", flow.trim());
-  if (footer) out.push("", "---", footer);
-  return out.join("\n") + "\n";
+// 見出しに出すエージェントの状態の行。status はターミナルが報告する語
+// （working / blocked / done / idle / error）。summary は最新の要約で、turn が今のターンと
+// 同じ時だけ質問や待ちの中身を使う（前のターンの選択肢で「あなた待ち」と出さないため）。
+// kind は色分けに使う: needs（あなたの番）、working、waiting、idle。
+export function statusLine({ status, turn, summary, progress, workingSubagents = 0 }) {
+  const fresh = summary && summary.turn === turn ? summary.panel : null;
+  const join = (parts) => parts.filter(Boolean).join(" · ");
+  const kids = workingSubagents ? `サブエージェント ${workingSubagents} 件が作業中` : "";
+  const steps = progress?.total ? `${progress.done}/${progress.total}` : "";
+  if (status === "blocked") return { kind: "needs", text: "あなた待ち · 許可や確認の画面が出ています" };
+  if (status === "error") return { kind: "needs", text: "エラーで止まっています" };
+  if (status === "working") return { kind: "working", text: join(["作業中", steps, kids]) };
+  if (fresh?.asked) return { kind: "needs", text: `あなた待ち · 選択肢 ${fresh.options.length} 件` };
+  if (kids) return { kind: "working", text: join(["サブエージェントを待っています", steps, kids]) };
+  if (fresh?.wait) {
+    const { kind, text } = fresh.wait;
+    if (/^(ユーザー|user|あなた)/i.test(kind ?? "")) return { kind: "needs", text: join(["あなたの番", text]) };
+    return { kind: "waiting", text: join(["待機中", kind ? `${kind}: ${text}` : text]) };
+  }
+  return { kind: "idle", text: join([status === "done" ? "ひと区切り" : "待機中", steps]) };
 }
