@@ -1,6 +1,6 @@
 #!/bin/bash
 # アクティブな Pane の会話を要約役のモデルにパネル（目的・決めること・いま・方針・判断）へまとめさせ、
-# Summary の Mod が読む current.md に書く。
+# Summary の Mod が読む current.json に書く（組み立ては render/compose.mjs）。
 # 要約役には前回のパネルを渡して書き直させ、返事は決まった行形式で受け取る（render/panel.mjs）。
 # Agent Board にタスクがあれば、作業の流れは要約役に推測させず、タスクの状態から作る。
 # usage: summarize.sh <terminal> <turn> <title> [force|compose]
@@ -12,10 +12,10 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:$PATH"
 terminal=$1 turn=$2 title=$3 mode=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
 dir="$HOME/.cache/herdr-summary"
-mkdir -p "$dir/work" "$here/.img"
+mkdir -p "$dir/work"
 safe=${terminal//\//_}
 state="$dir/$safe-$turn.json"
-current="$dir/current.md"
+current="$dir/current.json"
 claude_bin="$HOME/.local/share/mise/installs/claude/latest/claude"
 node_bin="$HOME/.local/share/mise/installs/node/lts/bin/node"
 compose="$here/render/compose.mjs"
@@ -30,11 +30,14 @@ summarizer() {
 }
 
 # 別の Pane へ切り替わった後に古い要約で上書きしないよう、want を確かめてから書く。
-# $1 は要約（state の JSON、無ければ空）、$2 は要約の上に出す知らせの Markdown（省略可）。
+# $1 は要約（state の JSON、無ければ空）。$2 と $3 は要約の上に出す知らせの種類（progress か error）と、
+# その文を書いたファイル（省略可）。
 publish() {
   [[ "$(cat "$dir/want" 2>/dev/null)" == "$terminal" ]] || return 0
-  "$node_bin" "$compose" compose "$terminal" "$1" "$current.tmp" "$here/.img/$safe" "${2:-}" 2>> "$dir/work/$safe.err" \
-    || printf '**Summary を組み立てられませんでした**\n\n`%s` を見てください。\n' "$dir/work/$safe.err" > "$current.tmp"
+  if ! "$node_bin" "$compose" compose "$terminal" "$1" "$current.tmp" "${2:-}" "${3:-}" 2>> "$dir/work/$safe.err"; then
+    "$node_bin" -e 'process.stdout.write(JSON.stringify({ terminal: process.argv[1], notice: { kind: "error", text: `Summary を組み立てられませんでした。${process.argv[2]} を見てください。` }, summary: null }))' \
+      "$terminal" "$dir/work/$safe.err" > "$current.tmp"
+  fi
   command mv "$current.tmp" "$current"
 }
 
@@ -49,9 +52,9 @@ echo "$terminal" > "$dir/want"
 if [[ "$mode" != force && -s "$state" ]]; then publish "$state"; exit 0; fi
 
 prev=$(latest)
-note="$dir/work/$safe-note.md"
-printf '> %s を要約しています…\n' "$title" > "$note"
-publish "$prev" "$note"
+note="$dir/work/$safe-note.txt"
+printf '%s を要約しています…\n' "$title" > "$note"
+publish "$prev" progress "$note"
 
 # 記録が古い時は空になり、要約は計画なしで作る（compose.mjs の currentPlan）。
 plan=$("$node_bin" "$compose" plan "$terminal" 2>> "$dir/work/$safe.err")
@@ -94,14 +97,16 @@ DECISION: AI またはユーザー | 決まったこと（いま有効なもの�
 NOW: いま何をしているか、または何を待っているか（1 行）
 ASKED: はい または いいえ（<transcript> の最後のエージェントの発言が、ユーザーに選択や許可を求める質問で終わっていれば「はい」。完了の報告、注意書き、残った懸念で終わっていれば「いいえ」）
 OPTION: ASKED が「はい」の時だけ、エージェントがユーザーに選んでほしいと出した選択肢を 1 行に 1 つ。ラベルだけにせず選択肢の中身を書く。エージェントが勧めているものは末尾に「 | 推奨」（未決のものだけ、最大 4 行。残った懸念、注意書き、今後できる作業を選択肢に作り変えない。ASKED が「いいえ」なら OPTION は 1 行も書かない）
+WAIT: 種類 | 相手や中身（エージェントが手を止めて何かを待っている時だけ 1 行。種類はユーザー・PRレビュー・CI・Slackの返信・サブエージェント・コマンドの終了・その他のどれか。例: CI | PR #12 のテスト。作業を続けている時と、待つものが無く終わった時は書かない）
+LINK: ラベル | URL（<transcript> か <plan> に出てくる PR・Issue・チケット・ドキュメントの URL のうち、今の作業の中心にあるもの。最大 4 行。URL は記録にある文字列をそのまま写し、作ったり補ったりしない。ラベルは「PR #12 再試行の実装」のように何のリンクかが分かる 30 字以内）
 $step"
 
 out="$dir/work/$safe-$turn.out"
 if summarizer < "$input" > "$out" 2> "$out.err" && [[ -s "$out" ]] \
-    && "$node_bin" "$compose" parse "$out" "$prev" "$state" "$title" "$turn" "$model" 2>> "$out.err"; then
+    && "$node_bin" "$compose" parse "$out" "$prev" "$state" "$title" "$turn" "$model" "$input" 2>> "$out.err"; then
   publish "$state"
 else
-  printf '**要約に失敗しました**\n\n```\n%s\n```\n' "$(tail -5 "$out.err")" > "$note"
-  publish "$prev" "$note"
+  printf '要約に失敗しました\n%s\n' "$(tail -5 "$out.err")" > "$note"
+  publish "$prev" error "$note"
   exit 1
 fi
