@@ -168,3 +168,32 @@ export function groupSteps(steps, limit = 5) {
     })
     .filter((g) => g.items.length);
 }
+
+// 変化の印。要約を「項目の鍵 → 値」の表（snapshot）にし、前に見た要約の表と比べる。
+// 鍵が前に無ければ new、値が違えば changed。段は文で見分け、状態が変われば changed になる。
+// 要約は Pane を見ている時にしか作らないので、前の要約がそのまま「前に見たもの」になる。
+export function snapshot(summary) {
+  const out = {};
+  if (!summary) return out;
+  const panel = summary.panel ?? {};
+  if (panel.goal) out[`goal:${panel.goal}`] = "";
+  if (panel.now) out[`now:${panel.now}`] = "";
+  if (panel.wait) out[`wait:${panel.wait.kind ?? ""}|${panel.wait.text}`] = "";
+  for (const one of panel.approach ?? []) out[`approach:${one}`] = "";
+  for (const one of panel.decisions ?? []) out[`decision:${one.text}`] = "";
+  for (const one of summary.links ?? []) out[`link:${one.url}`] = one.state ?? "";
+  const walk = (steps) => steps.forEach((step) => { out[`step:${step.text}`] = step.state ?? ""; walk(step.children ?? []); });
+  walk(summary.flow?.steps ?? []);
+  return out;
+}
+
+// 前の表が無ければ（初めて見る Pane）、全部が新しくなって目印の意味が無いので何も付けない。
+export function changes(before, summary) {
+  const marks = {};
+  if (!before) return marks;
+  for (const [key, value] of Object.entries(snapshot(summary))) {
+    if (!(key in before)) marks[key] = "new";
+    else if (before[key] !== value) marks[key] = "changed";
+  }
+  return marks;
+}

@@ -1,7 +1,7 @@
 // node --test render/panel.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY, groupSteps, mergeLinks, parse, previousLines, spendText, statusLine, verifiedLinks } from "./panel.mjs";
+import { EMPTY, changes, groupSteps, mergeLinks, parse, previousLines, spendText, snapshot, statusLine, verifiedLinks } from "./panel.mjs";
 
 const REPLY = [
   "GOAL: アップロードに再試行を足す",
@@ -159,4 +159,32 @@ test("作業の流れは止まっている・進行中・これから・済み�
 test("段の無い状態のまとまりは出さない", () => {
   assert.deepEqual(groupSteps([{ text: "a", state: "done" }]).map((g) => g.state), ["done"]);
   assert.deepEqual(groupSteps([]), []);
+});
+
+const viewOf = ({ now, steps = [], links = [], decisions = [] }) =>
+  ({ panel: { ...EMPTY, goal: "G", now, decisions }, flow: { steps }, links });
+
+test("前に見た要約に無い項目は new、段の状態やリンクの状態が変わった項目は changed にする", () => {
+  const before = snapshot(viewOf({
+    now: "調べている",
+    steps: [{ text: "調べる", state: "active" }, { text: "直す", state: "pending" }],
+    links: [{ url: "https://example.com/pr/1", state: "open" }],
+  }));
+  const marks = changes(before, viewOf({
+    now: "直している",
+    steps: [{ text: "調べる", state: "done" }, { text: "直す", state: "pending", children: [{ text: "テスト", state: "pending" }] }],
+    links: [{ url: "https://example.com/pr/1", state: "merged" }],
+    decisions: [{ text: "A にする", by: "ユーザー" }],
+  }));
+  assert.deepEqual(marks, {
+    "now:直している": "new",
+    "decision:A にする": "new",
+    "link:https://example.com/pr/1": "changed",
+    "step:調べる": "changed",
+    "step:テスト": "new",
+  });
+});
+
+test("前に見た要約が無ければ印を付けない", () => {
+  assert.deepEqual(changes(null, viewOf({ now: "x", steps: [{ text: "a", state: "done" }] })), {});
 });
