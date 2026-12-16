@@ -8,7 +8,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, hc, run, commands, theme, focused, terminals, panes, home, checking, readTextFile, watchFolder, layout } from "herdr";
-import { groupSteps, statusLine } from "./render/panel.mjs";
+import { changes, groupSteps, snapshot, statusLine } from "./render/panel.mjs";
 
 const APP = ".config/herdr-app";
 const MIN_SIZE = 11, MAX_SIZE = 24, DEFAULT_SIZE = 15;
@@ -181,11 +181,34 @@ export default class Summary extends View {
       .when(Boolean(count), (el) => el.child(div().text_size(s * 0.85).text_color(th.dim).child(count)));
   }
 
-  bullet(th, text, { mark = "•", markColor = th.accent, bold = false } = {}) {
+  bullet(th, text, { mark = "•", markColor = th.accent, bold = false, change = null } = {}) {
     const s = this.size;
     return h_flex().items_start().gap(s * 0.5).text_size(s)
       .child(div().flex_none().min_w(s * 1.1).text_color(markColor).when(bold, (el) => el.font_bold()).child(mark))
-      .child(div().flex_1().min_w(0).text_color(th.foreground).child(text));
+      .child(div().flex_1().min_w(0).text_color(th.foreground).child(text))
+      .when(Boolean(change), (el) => el.child(this.badge(th, change)));
+  }
+
+  // 変化の印。new は「新」、changed は「更新」。前に見た要約と比べた結果（render/panel.mjs の changes）。
+  badge(th, change) {
+    const s = this.size;
+    const color = change === "new" ? th.accent : th.ansi3;
+    return div().flex_none().px(5).rounded(4).border(1).border_color(color).text_size(s * 0.7).text_color(color)
+      .child(change === "new" ? "新" : "更新");
+  }
+
+  // この Pane で前に見た要約の表を返す。要約のターンが変わったら、それまで見ていた表を
+  // 「前に見たもの」に回す。同じターンの組み直し（Agent Board の進捗など）では回さない。
+  // 再起動しても印が消えないように localStorage に置く。
+  seenBefore(terminal, summary) {
+    const key = `seen:${terminal}`;
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(key) ?? "null"); } catch { stored = null; }
+    const now = snapshot(summary);
+    const before = stored && stored.turn !== summary.turn ? stored.snap : stored?.before ?? null;
+    const next = { turn: summary.turn, snap: now, before };
+    if (JSON.stringify(next) !== JSON.stringify(stored)) localStorage.setItem(key, JSON.stringify(next));
+    return before;
   }
 
   statusStrip(th, line) {
@@ -237,14 +260,17 @@ export default class Summary extends View {
     return [this.heading(th, "決めること"), card];
   }
 
-  links(th, links) {
+  links(th, links, marks) {
     const s = this.size;
-    return [this.heading(th, "リンク"), h_flex().flex_wrap().gap(6).children(links.map((link, i) =>
-      h_flex().id(`link-${i}`).max_w_full().gap(6).px(8).py(3).rounded(12).border(1).border_color(th.border)
+    return [this.heading(th, "リンク"), h_flex().flex_wrap().gap(6).children(links.map((link, i) => {
+      const change = marks[`link:${link.url}`];
+      return h_flex().id(`link-${i}`).max_w_full().gap(6).px(8).py(3).rounded(12).border(1).border_color(th.border)
         .cursor_pointer().hover((st) => st.bg(th.hover)).tooltip(link.url).on_click(() => this.openLink(link.url))
         .text_size(s * 0.85)
         .child(div().min_w(0).truncate().text_color(th.accent).child(link.label))
-        .when(Boolean(link.state), (el) => el.child(div().flex_none().text_color(/失敗|closed/.test(link.state) ? th.ansi1 : th.dim).child(link.state)))))];
+        .when(Boolean(link.state), (el) => el.child(div().flex_none().text_color(/失敗|closed/.test(link.state) ? th.ansi1 : th.dim).child(link.state)))
+        .when(Boolean(change), (el) => el.child(this.badge(th, change)));
+    }))];
   }
 
   subagentRows(th, rows) {
@@ -272,29 +298,35 @@ export default class Summary extends View {
 
   // 作業の流れは状態ごとにまとめる。まとまりの見出しを押すと開け閉めでき、長いまとまりは
   // 先頭だけ出して「ほか N 件」で残りを開く。開け閉めはターミナルごとに覚える。
-  flowRows(th, flow, terminal) {
+  // 畳んだまとまりの中の変化も見落とさないよう、見出しに変化の件数を出す。
+  flowRows(th, flow, terminal, marks) {
     const s = this.size;
     const rows = [];
     const stepRow = (step, number, depth) => {
       const mark = STEP_MARK[step.state] ?? STEP_MARK.pending;
+      const change = marks[`step:${step.text}`];
       rows.push(h_flex().items_start().gap(s * 0.4).pl(depth * s * 1.6 + s * 0.4).text_size(s)
         .child(div().flex_none().min_w(s * 1.4).text_color(th.dim).child(`${number}.`))
         .child(div().flex_none().child(mark))
         .child(div().flex_1().min_w(0).text_color(step.state === "pending" ? th.dim : th.foreground)
-          .when(step.state === "active", (el) => el.font_bold()).child(step.text)));
+          .when(step.state === "active", (el) => el.font_bold()).child(step.text))
+        .when(Boolean(change), (el) => el.child(this.badge(th, change))));
       (step.children ?? []).forEach((kid, i) => stepRow(kid, i + 1, depth + 1));
     };
+    const changedIn = (steps) => steps.reduce((n, step) => n + (marks[`step:${step.text}`] ? 1 : 0) + changedIn(step.children ?? []), 0);
     for (const group of groupSteps(flow.steps)) {
       const key = `${terminal}:${group.state}`;
       const open = this.flowOpen[key] ?? !group.collapsed;
       const more = this.flowMore[key] ?? false;
       const color = { blocked: th.blocked ?? th.ansi3, active: th.working ?? th.accent }[group.state] ?? th.dim;
+      const changed = changedIn(group.items.map((x) => x.step));
       rows.push(h_flex().id(`flow-${group.state}`).pt(s * 0.3).gap(6).items_center().cursor_pointer()
         .hover((st) => st.opacity(0.8)).tooltip(open ? "畳む" : "開く")
         .on_click((_e, cx) => { this.flowOpen[key] = !open; cx.notify(); })
         .child(div().flex_none().min_w(s * 0.9).text_size(s * 0.8).text_color(th.dim).child(open ? "▾" : "▸"))
         .child(div().text_size(s * 0.9).font_semibold().text_color(color).child(group.label))
-        .child(div().text_size(s * 0.85).text_color(th.dim).child(`${group.items.length} 件`)));
+        .child(div().text_size(s * 0.85).text_color(th.dim).child(`${group.items.length} 件`))
+        .when(changed > 0, (el) => el.child(div().text_size(s * 0.8).text_color(th.accent).child(`変化 ${changed}`))));
       if (!open) continue;
       const shown = more ? group.items : group.items.slice(0, group.limit);
       shown.forEach(({ index, step }) => stepRow(step, index + 1, 0));
@@ -328,27 +360,35 @@ export default class Summary extends View {
       return out;
     }
     const panel = summary.panel;
-    out.push(div().text_size(s * 1.35).font_bold().text_color(th.accent).child(panel.goal ?? "（目的は読み取れなかった）"));
+    const marks = changes(this.seenBefore(target.address, summary), summary);
+    out.push(h_flex().items_start().gap(8)
+      .child(div().flex_1().min_w(0).text_size(s * 1.35).font_bold().text_color(th.accent).child(panel.goal ?? "（目的は読み取れなかった）"))
+      .when(Boolean(panel.goal && marks[`goal:${panel.goal}`]), (el) => el.child(this.badge(th, marks[`goal:${panel.goal}`]))));
     if (panel.options?.length) {
       out.push(...this.decisions(th, panel, { terminal: target.address, turn: target.turn, status: target.status, fresh: summary.turn === target.turn }));
     }
-    if (panel.now) out.push(this.heading(th, "いま"), this.bullet(th, panel.now));
+    if (panel.now) out.push(this.heading(th, "いま"), this.bullet(th, panel.now, { change: marks[`now:${panel.now}`] }));
     // 待ちは手を止めた時の話なので、エージェントが作業に戻ったら出さない。
     if (panel.wait && target.status !== "working") {
       out.push(this.heading(th, "待っているもの"),
-        this.bullet(th, panel.wait.kind ? `${panel.wait.kind}: ${panel.wait.text}` : panel.wait.text, { mark: "…", markColor: th.dim }));
+        this.bullet(th, panel.wait.kind ? `${panel.wait.kind}: ${panel.wait.text}` : panel.wait.text,
+          { mark: "…", markColor: th.dim, change: marks[`wait:${panel.wait.kind ?? ""}|${panel.wait.text}`] }));
     }
-    if (summary.links?.length) out.push(...this.links(th, summary.links));
+    if (summary.links?.length) out.push(...this.links(th, summary.links, marks));
     if (subs.length) out.push(...this.subagentRows(th, subs));
-    if (summary.flow?.steps?.length) out.push(...this.flowRows(th, summary.flow, target.address));
-    if (panel.approach?.length) out.push(this.heading(th, "方針"), ...panel.approach.map((one) => this.bullet(th, one)));
+    if (summary.flow?.steps?.length) out.push(...this.flowRows(th, summary.flow, target.address, marks));
+    if (panel.approach?.length) out.push(this.heading(th, "方針"), ...panel.approach.map((one) => this.bullet(th, one, { change: marks[`approach:${one}`] })));
     if (panel.decisions?.length) {
       out.push(this.heading(th, "判断"), ...panel.decisions.map((one) => one.by === "AI"
-        ? this.bullet(th, one.text, { mark: "AI", markColor: th.ansi3, bold: true })
-        : this.bullet(th, one.text)));
+        ? this.bullet(th, one.text, { mark: "AI", markColor: th.ansi3, bold: true, change: marks[`decision:${one.text}`] })
+        : this.bullet(th, one.text, { change: marks[`decision:${one.text}`] })));
       if (panel.decisions.some((one) => one.by === "AI")) {
         out.push(div().pl(8).border_l(2).border_color(th.border).text_size(s * 0.85).text_color(th.dim).child("AI の印は、頼まれずに AI が決めたこと"));
       }
+    }
+    if (Object.keys(marks).length) {
+      out.push(div().pl(8).border_l(2).border_color(th.border).text_size(s * 0.85).text_color(th.dim)
+        .child("新・更新の印は、この Pane で前に見た要約からの変化"));
     }
     out.push(div().h(1).my(4).bg(th.border), div().text_size(s * 0.8).text_color(th.dim).child(summary.footer ?? ""));
     return out;
