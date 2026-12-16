@@ -1,18 +1,24 @@
 // 右パネルの Summary。アクティブな Pane を見張り、切り替えたときとエージェントのターンが
-// 終わったときに summarize.sh（要約役は haiku）を走らせ、書き出された current.md をここで描く。
-// 出るのは目的、決めること、いま、方針、判断、作業の流れ。組み立ては render/panel.mjs。
-// 文字の大きさを列ごとに変えられるよう、ターミナルではなく Mod 自身が Markdown を描く。
+// 終わったときに summarize.sh（要約役は haiku）を走らせ、書き出された current.json をここで描く。
+// 並びは Orca の Activity パネルにならい、まず「いまどうなっているか」と「あなたが決めること」を出す。
+//   状態の行（ターミナルの状態から毎回作る）→ 目的 → 決めること（押すとペインに送る）→ いま →
+//   待っているもの → リンク → サブエージェント（ターミナルから毎回読む）→ 作業の流れ → 方針 → 判断
+// 要約の中身の組み立ては render/compose.mjs と render/panel.mjs。
 
-import { View, div, image } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, theme, focused, terminals, panes, home, checking, readTextFile, watchFolder, layout } from "herdr";
+import { exec, hc, run, commands, theme, focused, terminals, panes, home, checking, readTextFile, watchFolder, layout } from "herdr";
+import { statusLine } from "./render/panel.mjs";
 
 const APP = ".config/herdr-app";
 const MIN_SIZE = 11, MAX_SIZE = 24, DEFAULT_SIZE = 15;
-const PELE_FONT_SIZE = 15; // render-mermaid.mjs が pele に渡す文字の大きさ
-// render/panel.mjs の STEP_MARK の写し。印を変える時は両方を揃える。
+// 作業の流れの段の印。要約役の STEP も Agent Board のタスクも、この4つの状態のどれか。
 const STEP_MARK = { done: "✅", active: "🏃‍♂️", blocked: "⛔", pending: "⬜" };
-const STEP_RE = new RegExp(`^(${Object.values(STEP_MARK).join("|")})\\s+(.*)`, "u");
+const STATUS_WORD = { working: "作業中", blocked: "あなた待ち", done: "完了", idle: "待機", error: "エラー" };
+
+// サブエージェントの状態。ペインを持たない子は done を報告しても親に報告して終わるだけなので、待機として扱う
+// （agent-tree の kidStatus と同じ読み方）。
+const kidStatus = (s) => (s === "error" ? "blocked" : s === "done" ? "idle" : s ?? "idle");
 
 export default class Summary extends View {
   init(_props, cx) {
@@ -21,7 +27,9 @@ export default class Summary extends View {
     this.done = {};        // terminal -> 要約済みの turn
     this.running = {};     // terminal -> 実行中
     this.error = null;
-    this.markdown = "";
+    this.view = null;      // current.json の中身
+    this.confirm = null;   // { terminal, turn, text }: 送る前に確かめている選択肢
+    this.sent = {};        // terminal -> { turn, text, error }: そのターンに送った選択肢
     this.width = 400;
     this.size = Number(localStorage.getItem("fontSize")) || DEFAULT_SIZE;
     if (checking()) return;
@@ -39,7 +47,7 @@ export default class Summary extends View {
         await this.watch;
       }
     });
-    // エージェントが Agent Board のタスクを進めたら、haiku を呼ばずに進捗の図だけ描き直す。
+    // エージェントが Agent Board のタスクを進めたら、haiku を呼ばずに進捗だけ組み直す。
     cx.spawn(async (cx) => {
       for (;;) {
         this.boardWatch = watchFolder(`${this.user}/.agent-board/status`);
@@ -56,7 +64,8 @@ export default class Summary extends View {
   close() { this.closed = true; this.watch?.cancel(); this.boardWatch?.cancel(); }
 
   async reload() {
-    this.markdown = (await readTextFile(`${this.dir}/current.md`)) ?? "";
+    const text = await readTextFile(`${this.dir}/current.json`);
+    try { this.view = text ? JSON.parse(text) : null; } catch { this.view = null; }
   }
 
   target() {
@@ -84,7 +93,7 @@ export default class Summary extends View {
     const switched = t.address !== this.current;
     const finished = !switched && this.done[t.address] !== t.turn && t.status !== "working";
     if (!switched && !finished) return;
-    if (switched) { this.current = t.address; this.title = t.title; cx.notify(); }
+    if (switched) { this.current = t.address; this.title = t.title; this.confirm = null; cx.notify(); }
     // 作業中のエージェントは、切り替えた直後に今の時点の要約を1度だけ作る。
     if (!switched && t.status === "working") return;
     this.summarize(cx, t, false);
@@ -114,115 +123,247 @@ export default class Summary extends View {
     cx.notify();
   }
 
-  // ---- Markdown ----
-
-  // 強調やコードの記号を外して文字だけにする。行内で色を変えると和文の折り返しが崩れるため。
-  plain(s) {
-    return s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  openLink(url) {
+    if (commands().some((c) => c.name === "url.open")) run("url.open", { url });
+    else exec("/usr/bin/open", [url]).catch(() => null);
   }
 
-  picture(alt, path, key) {
-    const m = alt.match(/\|(\d+)x(\d+)$/);
-    const prefix = `${this.user}/${APP}/`;
-    if (!m || !path.startsWith(prefix)) return null;
-    // pele は PELE_FONT_SIZE で描いているので、本文と同じ文字の大きさになるよう縮める。
-    const scale = this.size / PELE_FONT_SIZE;
-    let w = Number(m[1]) * scale, h = Number(m[2]) * scale;
-    const room = this.width - 28;
-    if (w > room) { h = h * room / w; w = room; }
-    return image(path.slice(prefix.length)).id(key).w(w).h(h).flex_none().rounded(6);
+  // 選んだ選択肢をエージェントのペインに送る（hc send は貼り付けて Enter を押す）。
+  send(cx, terminal, turn, text) {
+    this.confirm = null;
+    this.sent[terminal] = { turn, text, error: null };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await hc(["send", terminal, text]);
+        if (r.code !== 0) this.sent[terminal].error = (r.stderr || r.stdout).trim() || `exit ${r.code}`;
+      } catch (e) {
+        this.sent[terminal].error = String(e);
+      }
+      if (!this.closed) cx.notify();
+    });
   }
 
-  blocks(th) {
+  // ---- サブエージェント ----
+
+  // hc で起動された子（parent が今のターミナル）を深さ優先で並べ、Claude Code の内部のサブエージェント
+  // （OSC 7501 の records）を続ける。どちらもターミナルから毎回読むので、要約を待たずに変わる。
+  subagents(term, all) {
+    const tree = (addr, depth) => all
+      .filter((k) => k.parent === addr)
+      .sort((a, b) => (a.state === "live" ? 0 : 1) - (b.state === "live" ? 0 : 1))
+      .flatMap((k) => [{ kind: "terminal", depth, k }, ...tree(k.address, depth + 1)]);
+    const records = Object.entries(term?.records ?? {}).map(([id, r]) => ({ kind: "record", depth: 0, id, r }));
+    return [...tree(term.address, 0), ...records];
+  }
+
+  subagentStatus(row) {
+    if (row.kind === "record") return kidStatus(row.r.state);
+    if (row.k.state && row.k.state !== "live") return "ended";
+    return kidStatus(row.k.status);
+  }
+
+  // ---- 描画の部品 ----
+
+  dot(th, status) {
+    if (status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(th.working ?? th.accent).spin(900);
+    const color = { blocked: th.blocked ?? th.ansi3, needs: th.blocked ?? th.ansi3, waiting: th.ansi4 ?? th.accent, done: th.done ?? th.accent }[status];
+    if (!color) return div().size(8).flex_none().rounded(4).border(1.5).border_color(th.idle ?? th.dim);
+    return div().size(8).flex_none().rounded(4).bg(color);
+  }
+
+  heading(th, text, count = "") {
+    const s = this.size;
+    return h_flex().pt(s * 0.6).pb(2).gap(6).items_baseline().border_b(1).border_color(th.border)
+      .child(div().text_size(s * 1.05).font_bold().text_color(th.foreground).child(text))
+      .when(Boolean(count), (el) => el.child(div().text_size(s * 0.85).text_color(th.dim).child(count)));
+  }
+
+  bullet(th, text, { mark = "•", markColor = th.accent, bold = false } = {}) {
+    const s = this.size;
+    return h_flex().items_start().gap(s * 0.5).text_size(s)
+      .child(div().flex_none().min_w(s * 1.1).text_color(markColor).when(bold, (el) => el.font_bold()).child(mark))
+      .child(div().flex_1().min_w(0).text_color(th.foreground).child(text));
+  }
+
+  statusStrip(th, line) {
+    const s = this.size;
+    const color = { needs: th.blocked ?? th.ansi3, working: th.working ?? th.accent, waiting: th.ansi4 ?? th.accent, idle: th.dim }[line.kind];
+    return h_flex().flex_none().px(14).py(8).gap(8).items_center().border_b(1).border_color(th.border)
+      .when(line.kind === "needs", (el) => el.bg((th.blocked ?? th.ansi3) + "1f"))
+      .child(this.dot(th, line.kind === "idle" ? "idle" : line.kind === "needs" ? "needs" : line.kind))
+      .child(div().flex_1().min_w(0).text_size(s * 0.95).font_semibold().text_color(color).child(line.text));
+  }
+
+  // 決めること。押すと確かめる行が出て、「送る」でペインに送る。エージェントが作業中の時や、
+  // 確認の画面が出ている時（その画面はペインで答える）、前のターンの選択肢の時は送れない。
+  decisions(th, panel, ctx) {
+    const s = this.size;
+    const { terminal, turn, status, fresh } = ctx;
+    const sent = this.sent[terminal]?.turn === turn ? this.sent[terminal] : null;
+    const canSend = fresh && !sent && status !== "working" && status !== "blocked";
+    const why = !fresh ? "前のターンの選択肢です。要約し直すと最新になります。"
+      : status === "working" ? "エージェントが作業中です。"
+      : status === "blocked" ? "確認の画面が出ています。ペインで答えてください。" : null;
+    const card = v_flex().gap(s * 0.35).p(10).rounded(8).border(1).border_color(th.border).bg(th.hover)
+      .children(panel.options.map((one, i) => {
+        const picked = this.confirm?.terminal === terminal && this.confirm.text === one.text;
+        return h_flex().id(`option-${i}`).items_start().gap(s * 0.5).px(6).py(4).rounded(6).text_size(s)
+          .when(canSend, (el) => el.cursor_pointer().hover((st) => st.bg(th.background))
+            .on_click((_e, cx) => { this.confirm = { terminal, turn, text: one.text }; cx.notify(); }))
+          .when(picked, (el) => el.bg(th.background))
+          .child(div().flex_none().min_w(s * 1.1).font_bold().text_color(one.isRecommended ? th.ansi3 : th.accent).child(one.isRecommended ? "★" : `${i + 1}`))
+          .child(div().flex_1().min_w(0).text_color(th.foreground).child(one.text));
+      }));
+    const button = (id, label, primary, onClick) => div().id(id).flex_none().px(10).py(3).rounded(5).cursor_pointer().text_size(s * 0.9)
+      .when(primary, (el) => el.bg(th.accent).text_color(th.background))
+      .when(!primary, (el) => el.border(1).border_color(th.border).text_color(th.foreground))
+      .hover((st) => st.opacity(0.85)).on_click(onClick).child(label);
+    if (canSend && this.confirm?.terminal === terminal) {
+      card.child(h_flex().pt(4).gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(s * 0.85).text_color(th.dim).child("この文をペインに送ります"))
+        .child(button("option-cancel", "やめる", false, (_e, cx) => { this.confirm = null; cx.notify(); }))
+        .child(button("option-send", "送る", true, (_e, cx) => this.send(cx, terminal, turn, this.confirm.text))));
+    } else if (sent) {
+      card.child(div().pt(4).text_size(s * 0.85).text_color(sent.error ? th.ansi1 : th.dim)
+        .child(sent.error ? `送れませんでした: ${sent.error}` : `送りました: ${sent.text}`));
+    } else if (why) {
+      card.child(div().pt(4).text_size(s * 0.85).text_color(th.dim).child(why));
+    } else {
+      card.child(div().pt(4).text_size(s * 0.85).text_color(th.dim).child("選ぶと、ペインに送る前に確かめます"));
+    }
+    return [this.heading(th, "決めること"), card];
+  }
+
+  links(th, links) {
+    const s = this.size;
+    return [this.heading(th, "リンク"), h_flex().flex_wrap().gap(6).children(links.map((link, i) =>
+      h_flex().id(`link-${i}`).max_w_full().gap(6).px(8).py(3).rounded(12).border(1).border_color(th.border)
+        .cursor_pointer().hover((st) => st.bg(th.hover)).tooltip(link.url).on_click(() => this.openLink(link.url))
+        .text_size(s * 0.85)
+        .child(div().min_w(0).truncate().text_color(th.accent).child(link.label))
+        .when(Boolean(link.state), (el) => el.child(div().flex_none().text_color(/失敗|closed/.test(link.state) ? th.ansi1 : th.dim).child(link.state)))))];
+  }
+
+  subagentRows(th, rows) {
+    const s = this.size;
+    const working = rows.filter((row) => this.subagentStatus(row) === "working").length;
+    return [this.heading(th, "サブエージェント", working ? `${working} 件が作業中` : `${rows.length} 件`),
+      ...rows.map((row, i) => {
+        const status = this.subagentStatus(row);
+        const name = row.kind === "record"
+          ? (row.r.title || row.r.app || row.id)
+          : (row.k.name || row.k.template || row.k.agent || row.k.program?.name || row.k.address);
+        const detail = row.kind === "record" ? row.r.msg : null;
+        const word = status === "ended" ? "終了" : STATUS_WORD[status] ?? status;
+        const open = row.kind === "terminal" && status !== "ended";
+        return h_flex().id(`sub-${i}`).items_center().gap(8).pl(row.depth * s * 1.2 + 2).pr(4).py(3).rounded(6).text_size(s * 0.95)
+          .when(open, (el) => el.cursor_pointer().hover((st) => st.bg(th.hover)).tooltip("ペインを覗く")
+            .on_click(() => run("terminal.peek", { terminal: row.k.address })))
+          .child(this.dot(th, status === "ended" ? "idle" : status))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().truncate().text_color(status === "ended" ? th.dim : th.foreground).child(name))
+            .when(Boolean(detail), (el) => el.child(div().truncate().text_size(s * 0.8).text_color(th.dim).child(detail))))
+          .child(div().flex_none().text_size(s * 0.8).text_color(status === "blocked" ? th.blocked ?? th.ansi3 : th.dim).child(word));
+      })];
+  }
+
+  flowRows(th, flow) {
+    const s = this.size;
+    const rows = [];
+    const walk = (steps, depth) => steps.forEach((step, i) => {
+      const mark = STEP_MARK[step.state] ?? STEP_MARK.pending;
+      rows.push(h_flex().items_start().gap(s * 0.4).pl(depth * s * 1.6).text_size(s)
+        .child(div().flex_none().min_w(s * 1.4).text_color(th.dim).child(`${i + 1}.`))
+        .child(div().flex_none().child(mark))
+        .child(div().flex_1().min_w(0).text_color(step.state === "pending" ? th.dim : th.foreground)
+          .when(step.state === "active", (el) => el.font_bold()).child(step.text)));
+      if (step.children?.length) walk(step.children, depth + 1);
+    });
+    walk(flow.steps, 0);
+    return [this.heading(th, "作業の流れ", flow.total ? `${flow.done}/${flow.total}` : ""), ...rows];
+  }
+
+  body(th, target) {
     const s = this.size;
     const out = [];
-    const lines = this.markdown.split("\n");
-    let para = [];
-    const flush = () => {
-      if (para.length) out.push(div().text_size(s).text_color(th.foreground).child(this.plain(para.join(" "))));
-      para = [];
-    };
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const key = `md-${i}`;
-      let m;
-      if (/^```/.test(line)) {
-        flush();
-        const code = [];
-        for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
-        out.push(div().p(8).rounded(6).bg(th.hover).text_size(s * 0.85).text_color(th.dim).child(code.join("\n")));
-      } else if ((m = line.match(/^(#{1,3})\s+(.*)/))) {
-        flush();
-        const level = m[1].length;
-        const size = level === 1 ? s * 1.35 : level === 2 ? s * 1.1 : s;
-        out.push(div().pt(level === 1 ? 0 : s * 0.6).pb(2).text_size(size).font_bold()
-          .text_color(level === 1 ? th.accent : th.foreground)
-          .when(level === 2, (el) => el.border_b(1).border_color(th.border))
-          .child(this.plain(m[2])));
-      } else if ((m = line.match(/^(\s*)([-*]|\d+\.)\s+(.*)/))) {
-        flush();
-        const indent = Math.floor(m[1].length / 3) * s * 1.6;
-        // 作業の流れの段は、番号の後に状態の印を並べ、まだの段は文字を薄くする（render/panel.mjs の STEP_MARK）。
-        const step = /\d/.test(m[2]) && m[3].match(STEP_RE);
-        if (step) {
-          out.push(h_flex().items_start().gap(s * 0.4).pl(indent).text_size(s)
-            .child(div().flex_none().min_w(s * 1.4).text_color(th.dim).child(m[2]))
-            .child(div().flex_none().child(step[1]))
-            .child(div().flex_1().min_w(0).text_color(step[1] === STEP_MARK.pending ? th.dim : th.foreground)
-              .when(step[1] === STEP_MARK.active, (el) => el.font_bold()).child(this.plain(step[2]))));
-          continue;
-        }
-        // 「★ 」は推奨の選択肢、「[AI] 」は頼まれずに AI が決めた判断（render/panel.mjs が付ける）。
-        const flag = m[3].match(/^(★|\[AI\])\s+(.*)/);
-        const mark = flag ? flag[1].replace(/[\[\]]/g, "") : /\d/.test(m[2]) ? m[2] : "•";
-        out.push(h_flex().items_start().gap(s * 0.5).pl(indent).text_size(s)
-          .child(div().flex_none().min_w(s * 1.1).text_color(flag ? th.ansi3 : th.accent).when(Boolean(flag), (el) => el.font_bold()).child(mark))
-          .child(div().flex_1().min_w(0).text_color(th.foreground).child(this.plain(flag ? flag[2] : m[3]))));
-      } else if ((m = line.match(/^!\[([^\]]*)\]\(([^)]+)\)/))) {
-        flush();
-        const pic = this.picture(m[1], m[2], key);
-        if (pic) out.push(pic);
-      } else if ((m = line.match(/^>\s?(.*)/))) {
-        flush();
-        out.push(div().pl(8).border_l(2).border_color(th.border).text_size(s * 0.9).text_color(th.dim).child(this.plain(m[1])));
-      } else if (/^-{3,}\s*$/.test(line)) {
-        flush();
-        out.push(div().h(1).my(4).bg(th.border));
-      } else if (line.trim() === "") {
-        flush();
-      } else if (/^-{3,}\s*$/.test(lines[i - 1] ?? "")) {
-        // 末尾の「Pane · turn · 時刻」の行は小さく出す。
-        flush();
-        out.push(div().text_size(s * 0.8).text_color(th.dim).child(line));
-      } else {
-        para.push(line.trim());
+    const view = this.view?.terminal === target?.address ? this.view : null;
+    if (view?.notice) {
+      const isError = view.notice.kind === "error";
+      out.push(div().pl(8).border_l(2).border_color(isError ? th.ansi1 : th.border).text_size(s * 0.9)
+        .text_color(isError ? th.ansi1 : th.dim).child(view.notice.text));
+    }
+    const all = terminals();
+    const term = target ? all.find((x) => x.address === target.address) : null;
+    const subs = term ? this.subagents(term, all) : [];
+    const summary = view?.summary;
+    if (!summary) {
+      if (!view?.notice) out.push(div().text_size(s).text_color(th.dim).child(target ? "要約を待っています" : "Pane を選んでください"));
+      if (subs.length) out.push(...this.subagentRows(th, subs));
+      return out;
+    }
+    const panel = summary.panel;
+    out.push(div().text_size(s * 1.35).font_bold().text_color(th.accent).child(panel.goal ?? "（目的は読み取れなかった）"));
+    if (panel.options?.length) {
+      out.push(...this.decisions(th, panel, { terminal: target.address, turn: target.turn, status: target.status, fresh: summary.turn === target.turn }));
+    }
+    if (panel.now) out.push(this.heading(th, "いま"), this.bullet(th, panel.now));
+    if (panel.wait) {
+      out.push(this.heading(th, "待っているもの"),
+        this.bullet(th, panel.wait.kind ? `${panel.wait.kind}: ${panel.wait.text}` : panel.wait.text, { mark: "…", markColor: th.dim }));
+    }
+    if (summary.links?.length) out.push(...this.links(th, summary.links));
+    if (subs.length) out.push(...this.subagentRows(th, subs));
+    if (summary.flow?.steps?.length) out.push(...this.flowRows(th, summary.flow));
+    if (panel.approach?.length) out.push(this.heading(th, "方針"), ...panel.approach.map((one) => this.bullet(th, one)));
+    if (panel.decisions?.length) {
+      out.push(this.heading(th, "判断"), ...panel.decisions.map((one) => one.by === "AI"
+        ? this.bullet(th, one.text, { mark: "AI", markColor: th.ansi3, bold: true })
+        : this.bullet(th, one.text)));
+      if (panel.decisions.some((one) => one.by === "AI")) {
+        out.push(div().pl(8).border_l(2).border_color(th.border).text_size(s * 0.85).text_color(th.dim).child("AI の印は、頼まれずに AI が決めたこと"));
       }
     }
-    flush();
+    out.push(div().h(1).my(4).bg(th.border), div().text_size(s * 0.8).text_color(th.dim).child(summary.footer ?? ""));
     return out;
   }
 
   render() {
     const th = theme();
     const busy = this.current && this.running[this.current];
-    const state = this.error ? `失敗: ${this.error}` : busy ? "要約中…" : "haiku";
+    const target = this.current ? this.target() : null;
+    const shownTarget = target?.address === this.current ? target : null;
     const button = (id, label, tip, onClick) => div().id(id).flex_none().px(6).py(2).rounded(4).cursor_pointer()
       .text_color(th.dim).hover((s) => s.bg(th.hover).text_color(th.foreground)).tooltip(tip).on_click(onClick).child(label);
     const head = h_flex().flex_none().h(32).px(10).gap(6).items_center().border_b(1).border_color(th.border).text_size(12)
       .child(div().flex_none().font_semibold().text_color(th.foreground).child("Summary"))
       .child(div().flex_1().min_w(0).truncate().text_color(th.dim).child(this.title ?? "Pane を選んでください"))
-      .child(div().flex_none().text_size(11).text_color(this.error ? th.ansi1 : busy ? th.accent : th.dim).child(state))
+      .when(Boolean(this.error || busy), (el) => el.child(div().flex_none().text_size(11)
+        .text_color(this.error ? th.ansi1 : th.accent).child(this.error ? `失敗: ${this.error}` : "要約中…")))
       .child(button("summary-smaller", "A−", "文字を小さくする", (_e, cx) => this.resize(cx, -1)))
       .child(button("summary-larger", "A+", "文字を大きくする", (_e, cx) => this.resize(cx, 1)))
       .child(button("summary-refresh", "↻", "いまの Pane を要約し直す", (_e, cx) => {
         const t = this.target();
         if (t) { this.current = t.address; this.title = t.title; this.summarize(cx, t, true); }
       }));
-    const body = v_flex().id("summary-body").flex_1().min_h(0).overflow_y_scroll().px(14).py(12).gap(this.size * 0.45)
-      .children(this.blocks(th));
-    return v_flex().size_full().bg(th.background)
+    const root = v_flex().size_full().bg(th.background)
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 1) { this.width = size.width; cx.notify(); } })
-      .child(head)
-      .child(body);
+      .child(head);
+    if (shownTarget) {
+      const all = terminals();
+      const term = all.find((x) => x.address === shownTarget.address);
+      const view = this.view?.terminal === shownTarget.address ? this.view : null;
+      const workingSubagents = term ? this.subagents(term, all).filter((row) => this.subagentStatus(row) === "working").length : 0;
+      const flow = view?.summary?.flow;
+      root.child(this.statusStrip(th, statusLine({
+        status: shownTarget.status,
+        turn: shownTarget.turn,
+        summary: view?.summary ? { turn: view.summary.turn, panel: view.summary.panel } : null,
+        progress: flow?.total ? { done: flow.done, total: flow.total } : null,
+        workingSubagents,
+      })));
+    }
+    return root.child(v_flex().id("summary-body").flex_1().min_h(0).overflow_y_scroll().px(14).py(12).gap(this.size * 0.45)
+      .children(this.body(th, shownTarget)));
   }
 }
