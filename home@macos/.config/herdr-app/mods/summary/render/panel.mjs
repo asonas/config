@@ -146,3 +146,25 @@ export function statusLine({ status, turn, summary, progress, workingSubagents =
   }
   return { kind: "idle", text: join([status === "done" ? "ひと区切り" : "待機中", steps]) };
 }
+
+// 作業の流れの段を状態ごとにまとめる（Orca の Items にならう）。並びは手が要る順で、
+// 止まっている → 進行中 → これから → 済み。子の段は親の下に残し、親の状態で振り分ける。
+// index は元の並びの番号で、まとめた後も何番目の段かが分かるように出す。
+// 済みは最初から畳み、それ以外は先頭の limit 件だけ出して残りを数える。
+export const STEP_GROUPS = [
+  { state: "blocked", label: "止まっている" },
+  { state: "active", label: "進行中" },
+  { state: "pending", label: "これから" },
+  { state: "done", label: "済み" },
+];
+
+export function groupSteps(steps, limit = 5) {
+  const known = new Set(STEP_GROUPS.map((g) => g.state));
+  const items = steps.map((step, index) => ({ index, step }));
+  return STEP_GROUPS
+    .map(({ state, label }) => {
+      const all = items.filter(({ step }) => (known.has(step.state) ? step.state : "pending") === state);
+      return { state, label, items: all, collapsed: state === "done", limit };
+    })
+    .filter((g) => g.items.length);
+}

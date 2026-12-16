@@ -1,7 +1,7 @@
 // node --test render/panel.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY, mergeLinks, parse, previousLines, spendText, statusLine, verifiedLinks } from "./panel.mjs";
+import { EMPTY, groupSteps, mergeLinks, parse, previousLines, spendText, statusLine, verifiedLinks } from "./panel.mjs";
 
 const REPLY = [
   "GOAL: アップロードに再試行を足す",
@@ -139,4 +139,24 @@ test("待っているものがあれば種類と中身を出し、相手がユ�
     { kind: "waiting", text: "待機中 · CI: PR #12" });
   assert.deepEqual(statusLine({ status: "done", turn: 2, summary: summaryOf(2, "NOW: 待ち\nWAIT: ユーザー | 方針の確認") }),
     { kind: "needs", text: "あなたの番 · 方針の確認" });
+});
+
+test("作業の流れは止まっている・進行中・これから・済みの順にまとめ、元の番号を残す", () => {
+  const steps = [
+    { text: "調べる", state: "done" },
+    { text: "直す", state: "active", children: [{ text: "テスト", state: "pending" }] },
+    { text: "出す", state: "pending" },
+    { text: "承認", state: "blocked" },
+    { text: "謎", state: "unknown" },
+  ];
+  const groups = groupSteps(steps);
+  assert.deepEqual(groups.map((g) => [g.state, g.items.map((x) => x.index)]),
+    [["blocked", [3]], ["active", [1]], ["pending", [2, 4]], ["done", [0]]]);
+  assert.equal(groups[1].items[0].step.children.length, 1);
+  assert.deepEqual(groups.map((g) => g.collapsed), [false, false, false, true]);
+});
+
+test("段の無い状態のまとまりは出さない", () => {
+  assert.deepEqual(groupSteps([{ text: "a", state: "done" }]).map((g) => g.state), ["done"]);
+  assert.deepEqual(groupSteps([]), []);
 });
