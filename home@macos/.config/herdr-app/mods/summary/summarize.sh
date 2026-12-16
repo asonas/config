@@ -70,13 +70,13 @@ input="$dir/work/$safe-input.txt"
     "$node_bin" "$compose" issues "$terminal" | head -3 | while read -r url; do
       kind=issue; [[ "$url" == */pull/* ]] && kind=pr
       printf '<issue url="%s">\n' "$url"
-      gh "$kind" view "$url" --json title,state,body --jq '"\(.title) [\(.state)]\n\(.body)"' 2>/dev/null | head -c 4000 | sed 's|</issue>||g'
+      gh "$kind" view "$url" --json title,state,body --jq '"\(.title) [\(.state)]\n\(.body)"' 2>/dev/null | head -c 4000 | LC_ALL=C sed 's|</issue>||g'
       printf '\n</issue>\n\n'
     done
   fi
   [[ -n "$previous" ]] && printf '<previous>\n%s\n</previous>\n\n' "$previous"
   printf '<transcript>\n'
-  hc read "$terminal" --lines 4000 | tail -c 80000 | sed 's|</transcript>||g'
+  hc read "$terminal" --lines 4000 | tail -c 80000 | LC_ALL=C sed 's|</transcript>||g'
   printf '\n</transcript>\n\n上の記録に合わせて、指定の行形式でパネルを書いてください。\n'
 } > "$input"
 
@@ -90,7 +90,7 @@ prompt="あなたはターミナルの会話を要約するだけの役です。
 
 後から戻ってきた人が、この会話で何が起きているかを一目でつかめるパネルを日本語で書きます。<previous> があれば、それを <transcript> に合わせて書き直してください。<transcript> は会話の末尾だけで、冒頭が欠けていることがあります。<transcript> と食い違う項目は <transcript> に合わせて直し、<transcript> からは確かめられない目的や判断は <previous> のまま残してください。NOW と OPTION は <transcript> の末尾だけから書きます。
 
-次の形式の行だけを返してください。前置き、Markdown の装飾、コードの引用は書きません。どの行も 40 字以内（OPTION は 60 字以内）にします。
+次の形式の行だけを返してください。前置き、Markdown の装飾、コードの引用は書きません。どの行も 40 字以内（OPTION と NEXT は 60 字以内）にします。
 GOAL: このセッションで達成しようとしていること（1 行）
 APPROACH: どういう方針で作業しているか（1〜4 行。方針が変わったら書き換える）
 DECISION: AI またはユーザー | 決まったこと（いま有効なものだけ、重要な順に最大 6 行。ユーザーが指示したか承認したものはユーザー、ユーザーの指示になくエージェントが自分で決めたものは AI）
@@ -99,6 +99,7 @@ ASKED: はい または いいえ（<transcript> の最後のエージェント�
 OPTION: ASKED が「はい」の時だけ、エージェントがユーザーに選んでほしいと出した選択肢を 1 行に 1 つ。ラベルだけにせず選択肢の中身を書く。エージェントが勧めているものは末尾に「 | 推奨」（未決のものだけ、最大 4 行。残った懸念、注意書き、今後できる作業を選択肢に作り変えない。ASKED が「いいえ」なら OPTION は 1 行も書かない）
 WAIT: 種類 | 相手や中身（エージェントが手を止めて何かを待っている時だけ 1 行。種類はユーザー・PRレビュー・CI・Slackの返信・サブエージェント・コマンドの終了・その他のどれか。例: CI | PR #12 のテスト。作業を続けている時と、待つものが無く終わった時は書かない）
 LINK: ラベル | URL（<transcript> か <plan> に出てくる PR・Issue・チケット・ドキュメントの URL のうち、今の作業の中心にあるもの。最大 4 行。URL は記録にある文字列をそのまま写し、作ったり補ったりしない。ラベルは「PR #12 再試行の実装」のように何のリンクかが分かる 30 字以内）
+NEXT: エージェントへの頼み方 | 理由（ASKED が「いいえ」で、エージェントが作業を終えて止まっている時だけ、ユーザーが次に頼むとよいことを最大 3 行。<transcript> の中でエージェントが挙げた残りの作業、懸念、未確認の点、今後できる作業から作り、記録に無い作業を思いついて足さない。前半はそのままエージェントに送れる「〜してください」の文。理由は記録に基づく 30 字以内。作業中の時と、挙がったものが無い時は書かない）
 $step"
 
 out="$dir/work/$safe-$turn.out"

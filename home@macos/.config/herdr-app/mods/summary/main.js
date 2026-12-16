@@ -2,7 +2,7 @@
 // 終わったときに summarize.sh（要約役は haiku）を走らせ、書き出された current.json をここで描く。
 // 並びは Orca の Activity パネルにならい、まず「いまどうなっているか」と「あなたが決めること」を出す。
 //   状態の行（ターミナルの状態から毎回作る）→ 目的 → 決めること（押すとペインに送る）→ いま →
-//   待っているもの → リンク → サブエージェント（ターミナルから毎回読む）→ 作業の流れ（状態ごと）→ 方針 → 判断
+//   待っているもの → 次の一手（押すとペインに送る）→ リンク → サブエージェント（ターミナルから毎回読む）→ 作業の流れ（状態ごと）→ 方針 → 判断
 // 要約の中身の組み立ては render/compose.mjs と render/panel.mjs。
 
 import { View, div, svg } from "gpui-kit";
@@ -28,8 +28,8 @@ export default class Summary extends View {
     this.running = {};     // terminal -> 実行中
     this.error = null;
     this.view = null;      // current.json の中身
-    this.confirm = null;   // { terminal, turn, text }: 送る前に確かめている選択肢
-    this.sent = {};        // terminal -> { turn, text, error }: そのターンに送った選択肢
+    this.confirm = null;   // { terminal, turn, text, source }: 送る前に確かめている文（source は option か next）
+    this.sent = {};        // terminal -> { turn, text, error }: そのターンに送った文
     this.flowOpen = {};    // "terminal:state" -> 作業の流れのまとまりを開いているか（無ければ既定）
     this.flowMore = {};    // "terminal:state" -> 先頭だけでなく全部出すか
     this.width = 400;
@@ -222,42 +222,95 @@ export default class Summary extends View {
 
   // 決めること。押すと確かめる行が出て、「送る」でペインに送る。エージェントが作業中の時や、
   // 確認の画面が出ている時（その画面はペインで答える）、前のターンの選択肢の時は送れない。
-  decisions(th, panel, ctx) {
-    const s = this.size;
-    const { terminal, turn, status, fresh } = ctx;
+  // 決めることと次の一手で共通の、送ってよいかの判断。
+  sendGate({ terminal, turn, status, fresh }, what) {
     const sent = this.sent[terminal]?.turn === turn ? this.sent[terminal] : null;
     const canSend = fresh && !sent && status !== "working" && status !== "blocked";
-    const why = !fresh ? "前のターンの選択肢です。要約し直すと最新になります。"
+    const why = !fresh ? `前のターンの${what}です。要約し直すと最新になります。`
       : status === "working" ? "エージェントが作業中です。"
       : status === "blocked" ? "確認の画面が出ています。ペインで答えてください。" : null;
-    const card = v_flex().gap(s * 0.35).p(10).rounded(8).border(1).border_color(th.border).bg(th.hover)
-      .children(panel.options.map((one, i) => {
-        const picked = this.confirm?.terminal === terminal && this.confirm.text === one.text;
-        return h_flex().id(`option-${i}`).items_start().gap(s * 0.5).px(6).py(4).rounded(6).text_size(s)
-          .when(canSend, (el) => el.cursor_pointer().hover((st) => st.bg(th.background))
-            .on_click((_e, cx) => { this.confirm = { terminal, turn, text: one.text }; cx.notify(); }))
-          .when(picked, (el) => el.bg(th.background))
-          .child(div().flex_none().min_w(s * 1.1).font_bold().text_color(one.isRecommended ? th.ansi3 : th.accent).child(one.isRecommended ? "★" : `${i + 1}`))
-          .child(div().flex_1().min_w(0).text_color(th.foreground).child(one.text));
-      }));
-    const button = (id, label, primary, onClick) => div().id(id).flex_none().px(10).py(3).rounded(5).cursor_pointer().text_size(s * 0.9)
+    return { sent, canSend, why };
+  }
+
+  smallButton(th, id, label, primary, onClick) {
+    const s = this.size;
+    return div().id(id).flex_none().px(10).py(3).rounded(5).cursor_pointer().text_size(s * 0.9)
       .when(primary, (el) => el.bg(th.accent).text_color(th.background))
       .when(!primary, (el) => el.border(1).border_color(th.border).text_color(th.foreground))
       .hover((st) => st.opacity(0.85)).on_click(onClick).child(label);
-    if (canSend && this.confirm?.terminal === terminal) {
-      card.child(h_flex().pt(4).gap(8).items_center()
+  }
+
+  // カードの下の行。確かめている時は「やめる / 送る」、送った後は結果、送れない時は理由を出す。
+  sendFooter(th, gate, ctx, source, idle) {
+    const s = this.size;
+    const { terminal, turn } = ctx;
+    const note = (text, color = th.dim) => div().pt(4).text_size(s * 0.85).text_color(color).child(text);
+    if (gate.canSend && this.confirm?.terminal === terminal && this.confirm.source === source) {
+      return h_flex().pt(4).gap(8).items_center()
         .child(div().flex_1().min_w(0).text_size(s * 0.85).text_color(th.dim).child("この文をペインに送ります"))
-        .child(button("option-cancel", "やめる", false, (_e, cx) => { this.confirm = null; cx.notify(); }))
-        .child(button("option-send", "送る", true, (_e, cx) => this.send(cx, terminal, turn, this.confirm.text))));
-    } else if (sent) {
-      card.child(div().pt(4).text_size(s * 0.85).text_color(sent.error ? th.ansi1 : th.dim)
-        .child(sent.error ? `送れませんでした: ${sent.error}` : `送りました: ${sent.text}`));
-    } else if (why) {
-      card.child(div().pt(4).text_size(s * 0.85).text_color(th.dim).child(why));
-    } else {
-      card.child(div().pt(4).text_size(s * 0.85).text_color(th.dim).child("選ぶと、ペインに送る前に確かめます"));
+        .child(this.smallButton(th, `${source}-cancel`, "やめる", false, (_e, cx) => { this.confirm = null; cx.notify(); }))
+        .child(this.smallButton(th, `${source}-send`, "送る", true, (_e, cx) => this.send(cx, terminal, turn, this.confirm.text)));
     }
+    if (gate.sent) return note(gate.sent.error ? `送れませんでした: ${gate.sent.error}` : `送りました: ${gate.sent.text}`, gate.sent.error ? th.ansi1 : th.dim);
+    if (gate.why) return note(gate.why);
+    return note(idle);
+  }
+
+  decisions(th, panel, ctx) {
+    const s = this.size;
+    const { terminal, turn } = ctx;
+    const gate = this.sendGate(ctx, "選択肢");
+    const card = v_flex().gap(s * 0.35).p(10).rounded(8).border(1).border_color(th.border).bg(th.hover)
+      .children(panel.options.map((one, i) => {
+        const picked = this.confirm?.terminal === terminal && this.confirm.source === "option" && this.confirm.text === one.text;
+        return h_flex().id(`option-${i}`).items_start().gap(s * 0.5).px(6).py(4).rounded(6).text_size(s)
+          .when(gate.canSend, (el) => el.cursor_pointer().hover((st) => st.bg(th.background))
+            .on_click((_e, cx) => { this.confirm = { terminal, turn, text: one.text, source: "option" }; cx.notify(); }))
+          .when(picked, (el) => el.bg(th.background))
+          .child(div().flex_none().min_w(s * 1.1).font_bold().text_color(one.isRecommended ? th.ansi3 : th.accent).child(one.isRecommended ? "★" : `${i + 1}`))
+          .child(div().flex_1().min_w(0).text_color(th.foreground).child(one.text));
+      }))
+      .child(this.sendFooter(th, gate, ctx, "option", "選ぶと、ペインに送る前に確かめます"));
     return [this.heading(th, "決めること"), card];
+  }
+
+  // 閉じた提案はターミナルごとに文で覚え、次の要約に同じ文が出ても出さない。
+  dismissed(terminal) {
+    try { return new Set(JSON.parse(localStorage.getItem(`dismissed:${terminal}`) ?? "[]")); } catch { return new Set(); }
+  }
+
+  dismiss(cx, terminal, text) {
+    const list = [...this.dismissed(terminal), text].slice(-50);
+    localStorage.setItem(`dismissed:${terminal}`, JSON.stringify(list));
+    if (this.confirm?.text === text) this.confirm = null;
+    cx.notify();
+  }
+
+  // 次の一手（Orca の Suggestions にならう）。エージェントが止まった後に、次に頼むとよいことを
+  // 理由と一緒に出す。押すと確かめてから「送る」でペインに送り、「閉じる」で以後出さない。
+  suggestions(th, items, ctx, marks) {
+    const s = this.size;
+    const { terminal, turn } = ctx;
+    const gate = this.sendGate(ctx, "提案");
+    const card = v_flex().gap(s * 0.35).p(10).rounded(8).border(1).border_color(th.border)
+      .children(items.map((one, i) => {
+        const picked = this.confirm?.terminal === terminal && this.confirm.source === "next" && this.confirm.text === one.text;
+        const change = marks[`next:${one.text}`];
+        return h_flex().id(`next-${i}`).items_start().gap(s * 0.5).px(6).py(4).rounded(6).text_size(s)
+          .when(gate.canSend, (el) => el.cursor_pointer().hover((st) => st.bg(th.hover))
+            .on_click((_e, cx) => { this.confirm = { terminal, turn, text: one.text, source: "next" }; cx.notify(); }))
+          .when(picked, (el) => el.bg(th.hover))
+          .child(div().flex_none().min_w(s * 1.1).text_color(th.accent).child("→"))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().text_color(th.foreground).child(one.text))
+            .when(Boolean(one.reason), (el) => el.child(div().text_size(s * 0.85).text_color(th.dim).child(one.reason))))
+          .when(Boolean(change), (el) => el.child(this.badge(th, change)))
+          .child(div().id(`next-dismiss-${i}`).flex_none().px(4).rounded(4).cursor_pointer().text_size(s * 0.85)
+            .text_color(th.dim).hover((st) => st.bg(th.hover).text_color(th.foreground)).tooltip("この提案を閉じる")
+            .on_click((_e, cx) => { cx.stop_propagation(); this.dismiss(cx, terminal, one.text); }).child("×"));
+      }))
+      .child(this.sendFooter(th, gate, ctx, "next", "選ぶと、ペインに送る前に確かめます"));
+    return [this.heading(th, "次の一手", `${items.length} 件`), card];
   }
 
   links(th, links, marks) {
@@ -373,6 +426,12 @@ export default class Summary extends View {
       out.push(this.heading(th, "待っているもの"),
         this.bullet(th, panel.wait.kind ? `${panel.wait.kind}: ${panel.wait.text}` : panel.wait.text,
           { mark: "…", markColor: th.dim, change: marks[`wait:${panel.wait.kind ?? ""}|${panel.wait.text}`] }));
+    }
+    // 次の一手は止まった後の話なので、作業中は出さない。閉じたものは除く。
+    const dismissed = this.dismissed(target.address);
+    const next = (panel.next ?? []).filter((one) => !dismissed.has(one.text));
+    if (next.length && target.status !== "working") {
+      out.push(...this.suggestions(th, next, { terminal: target.address, turn: target.turn, status: target.status, fresh: summary.turn === target.turn }, marks));
     }
     if (summary.links?.length) out.push(...this.links(th, summary.links, marks));
     if (subs.length) out.push(...this.subagentRows(th, subs));

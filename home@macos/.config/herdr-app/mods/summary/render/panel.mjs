@@ -2,7 +2,7 @@
 // Summary の Mod が描く JSON の材料にする。自由な Markdown を書かせると、節の抜けに気付けないため。
 // 要約役が何のモデルでも同じ行形式を返せば読めるよう、モデル固有の出力には頼らない。
 
-export const EMPTY = { goal: null, approach: [], decisions: [], now: null, asked: false, options: [], wait: null, links: [], steps: [] };
+export const EMPTY = { goal: null, approach: [], decisions: [], now: null, asked: false, options: [], wait: null, links: [], next: [], steps: [] };
 
 const STEP_STATE = { 済: "done", 今: "active", 未: "pending" };
 const EMPTY_VALUES = new Set(["", "なし", "none", "-"]);
@@ -58,11 +58,22 @@ export function parse(text, before = EMPTY) {
     })
     .filter(Boolean)
     .slice(0, 4);
+  // NEXT は、エージェントが止まった後にユーザーが次に頼むとよいこと（Orca の Suggestions にならう）。
+  // 質問に答える場面（ASKED）と重ねないよう、選択肢がある時は捨てる。
+  const next = (/^(はい|yes)/i.test(asked) && options.length ? [] : values(text, "NEXT"))
+    .map((value) => {
+      const [first, ...rest] = split(value);
+      return { text: first ?? "", reason: rest.join(" | ") || null };
+    })
+    .filter((one) => one.text !== "")
+    .slice(0, 3);
   const steps = values(text, "STEP")
     .map((value) => {
+      // 状態は末尾に書かせているが、要約役は「済 | 段」と先頭に書くこともある（実際に起きた）。
       const parts = split(value);
-      const state = STEP_STATE[parts.at(-1)];
-      return { text: (state ? parts.slice(0, -1) : parts).join(" | "), state: state ?? "pending" };
+      if (STEP_STATE[parts.at(-1)]) return { text: parts.slice(0, -1).join(" | "), state: STEP_STATE[parts.at(-1)] };
+      if (parts.length > 1 && STEP_STATE[parts[0]]) return { text: parts.slice(1).join(" | "), state: STEP_STATE[parts[0]] };
+      return { text: parts.join(" | "), state: "pending" };
     })
     .filter((one) => one.text !== "")
     .slice(0, 8);
@@ -75,6 +86,7 @@ export function parse(text, before = EMPTY) {
     options,
     wait,
     links,
+    next,
     steps: steps.length >= 2 ? steps : [],
   };
 }
@@ -181,6 +193,7 @@ export function snapshot(summary) {
   if (panel.wait) out[`wait:${panel.wait.kind ?? ""}|${panel.wait.text}`] = "";
   for (const one of panel.approach ?? []) out[`approach:${one}`] = "";
   for (const one of panel.decisions ?? []) out[`decision:${one.text}`] = "";
+  for (const one of panel.next ?? []) out[`next:${one.text}`] = "";
   for (const one of summary.links ?? []) out[`link:${one.url}`] = one.state ?? "";
   const walk = (steps) => steps.forEach((step) => { out[`step:${step.text}`] = step.state ?? ""; walk(step.children ?? []); });
   walk(summary.flow?.steps ?? []);

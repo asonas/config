@@ -188,3 +188,33 @@ test("前に見た要約に無い項目は new、段の状態やリンクの状�
 test("前に見た要約が無ければ印を付けない", () => {
   assert.deepEqual(changes(null, viewOf({ now: "x", steps: [{ text: "a", state: "done" }] })), {});
 });
+
+test("STEP の状態が先頭に書かれていても読む", () => {
+  const panel = parse("NOW: x\nSTEP: 済 | 調べる\nSTEP: 今 | 直す\nSTEP: 出す | 未");
+  assert.deepEqual(panel.steps, [
+    { text: "調べる", state: "done" },
+    { text: "直す", state: "active" },
+    { text: "出す", state: "pending" },
+  ]);
+});
+
+test("NEXT は頼み方と理由に分け、最大 3 件にする", () => {
+  const panel = parse([
+    "NOW: 終えた",
+    "ASKED: いいえ",
+    "NEXT: 実機で確かめてください | クリックは未確認",
+    "NEXT: 使っていないファイルを消してください",
+    "NEXT: c | x",
+    "NEXT: d | x",
+  ].join("\n"));
+  assert.deepEqual(panel.next.slice(0, 2), [
+    { text: "実機で確かめてください", reason: "クリックは未確認" },
+    { text: "使っていないファイルを消してください", reason: null },
+  ]);
+  assert.equal(panel.next.length, 3);
+});
+
+test("選択肢で止まっている時は NEXT を捨てる（答える場面と重ねない）", () => {
+  const panel = parse("NOW: 返事待ち\nASKED: はい\nOPTION: A\nNEXT: 別のことをしてください | 理由");
+  assert.deepEqual(panel.next, []);
+});
