@@ -1,19 +1,20 @@
-// 要約役の返事（行形式）を読み取って保存し、Agent Board に記録されたタスクの進捗のリストを足して、
-// Summary に出す Markdown を作る。今の計画が無ければ、要約役が書いた STEP から流れのリストを作る。
+// 要約役の返事（行形式）を読み取って保存し、Agent Board に記録されたタスクの進捗とリンクを足して、
+// Summary の Mod が描く JSON（current.json）を作る。今の計画が無ければ、要約役が書いた STEP から流れを作る。
+// エージェントの状態とサブエージェントは、Mod がターミナルから直に読むので、ここでは扱わない。
 // usage:
 //   node compose.mjs plan <terminal>     要約役に渡す <plan> の中身（今の計画が無ければ何も出さない）
 //   node compose.mjs issues <terminal>   本文を取る GitHub の Issue と PR の URL
 //   node compose.mjs previous <state.json> <turn>
 //                                        要約役に渡す前回のパネル（使えなければ何も出さない）
-//   node compose.mjs parse <reply> <previous-state.json|""> <state.json> <title> <turn> <model>
-//                                        返事を読み取って state.json に書く。行形式でなければ exit 1
-//   node compose.mjs compose <terminal> <state.json|""> <out.md> <image-prefix> [notice.md]
-//                                        notice.md は要約の上に出す知らせ（要約中、失敗）
+//   node compose.mjs parse <reply> <previous-state.json|""> <state.json> <title> <turn> <model> <input>
+//                                        返事を読み取って state.json に書く。行形式でなければ exit 1。
+//                                        input は要約役に渡した記録で、リンクの URL を確かめるのに使う
+//   node compose.mjs compose <terminal> <state.json|""> <out.json> [notice-kind notice-file]
+//                                        notice は要約の上に出す知らせ。kind は progress か error
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { renderMarkdown } from "./render-mermaid.mjs";
-import { EMPTY, parse, previousLines, spendText, stepsList, toMarkdown } from "./panel.mjs";
+import { EMPTY, mergeLinks, parse, previousLines, spendText, verifiedLinks } from "./panel.mjs";
 
 // エージェントがこれより長く Agent Board を更新せずに働いていたら、記録は前の作業の計画とみなす。
 // 実測では、今の作業の記録は差が1時間未満、前の作業のまま残った記録は17時間以上だった。
@@ -83,7 +84,7 @@ function readState(file) {
   if (!file || !existsSync(file)) return null;
   try {
     const state = JSON.parse(readFileSync(file, "utf8"));
-    return state?.panel ? state : null;
+    return state?.panel ? { ...state, panel: { ...EMPTY, ...state.panel } } : null;
   } catch {
     return null;
   }
@@ -116,6 +117,29 @@ function readReply(raw, model) {
   return { text: raw, spend: { model } };
 }
 
+const GITHUB = /^https:\/\/github\.com\/[^/]+\/[^/]+\/(issues|pull)\/\d+$/;
+
+// GitHub の PR と Issue は、要約した時点の状態を gh で取る。取れなければ状態は出さない。
+function githubState(url) {
+  const kind = url.includes("/pull/") ? "pr" : "issue";
+  const fields = kind === "pr" ? "state,isDraft,statusCheckRollup" : "state";
+  let data;
+  try {
+    data = JSON.parse(execFileSync("gh", [kind, "view", url, "--json", fields], { encoding: "utf8", timeout: 8000, stdio: ["ignore", "pipe", "ignore"] }));
+  } catch {
+    return null;
+  }
+  const state = data.isDraft && data.state === "OPEN" ? "draft" : String(data.state ?? "").toLowerCase();
+  const checks = data.statusCheckRollup ?? [];
+  if (!checks.length || state !== "open") return state || null;
+  const result = (c) => String(c.conclusion || c.state || c.status || "").toUpperCase();
+  const results = checks.map(result);
+  const ci = results.some((r) => ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"].includes(r))
+    ? "CI 失敗"
+    : results.every((r) => ["SUCCESS", "NEUTRAL", "SKIPPED"].includes(r)) ? "CI 成功" : "CI 実行中";
+  return `${state} · ${ci}`;
+}
+
 const [command, ...args] = process.argv.slice(2);
 
 if (command === "plan") {
@@ -123,13 +147,13 @@ if (command === "plan") {
   if (plan) process.stdout.write(planText(plan) + "\n");
 } else if (command === "issues") {
   for (const { url } of currentPlan(args[0])?.links ?? []) {
-    if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/(issues|pull)\/\d+$/.test(url)) console.log(url);
+    if (GITHUB.test(url)) console.log(url);
   }
 } else if (command === "previous") {
   const state = previousState(args[0], args[1]);
   if (state) process.stdout.write(previousLines(state.panel) + "\n");
 } else if (command === "parse") {
-  const [replyFile, previousFile, stateFile, title, turn, model] = args;
+  const [replyFile, previousFile, stateFile, title, turn, model, inputFile] = args;
   const before = previousState(previousFile, turn);
   const { text, spend } = readReply(readFileSync(replyFile, "utf8"), model);
   const panel = parse(text, before?.panel ?? EMPTY);
@@ -137,6 +161,11 @@ if (command === "plan") {
     process.stderr.write("要約役の返事が行形式になっていない（GOAL も NOW も無い）\n");
     process.exit(1);
   }
+  const source = inputFile && existsSync(inputFile) ? readFileSync(inputFile, "utf8") : "";
+  panel.links = verifiedLinks(panel.links, source).map((link) => ({
+    ...link,
+    state: GITHUB.test(link.url) ? githubState(link.url) : null,
+  }));
   if (spend.cost != null) {
     spend.total = (before?.spend?.total ?? 0) + spend.cost;
     spend.count = (before?.spend?.count ?? 0) + 1;
@@ -144,24 +173,29 @@ if (command === "plan") {
   const time = new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", hour12: false });
   writeFileSync(stateFile, JSON.stringify({ panel, title, turn: Number(turn), time, spend }, null, 2) + "\n");
 } else if (command === "compose") {
-  const [terminal, stateFile, output, prefix, noticeFile] = args;
+  const [terminal, stateFile, output, noticeKind, noticeFile] = args;
   const state = readState(stateFile);
-  const notice = noticeFile && existsSync(noticeFile) ? readFileSync(noticeFile, "utf8").trim() + "\n\n" : "";
-  let body = "";
+  const noticeText = noticeFile && existsSync(noticeFile) ? readFileSync(noticeFile, "utf8").trim() : "";
+  const view = { terminal, notice: noticeText ? { kind: noticeKind === "error" ? "error" : "progress", text: noticeText } : null, summary: null };
   if (state) {
     // 記録された計画がある時は、要約役が書いた流れは使わず、記録された進捗を出す。
     const plan = currentPlan(terminal);
-    let flow = "";
+    let flow = null;
     if (plan) {
       const { steps, done, total } = progressSteps(plan.tasks);
-      flow = `## 作業の流れ（${done}/${total}）\n${stepsList(steps)}`;
+      flow = { steps, done, total };
     } else if (state.panel.steps.length) {
-      flow = `## 作業の流れ\n${stepsList(state.panel.steps)}`;
+      flow = { steps: state.panel.steps, done: null, total: null };
     }
-    const footer = [state.title, `turn ${state.turn}`, state.time, spendText(state.spend)].filter(Boolean).join(" · ");
-    body = toMarkdown(state.panel, { flow, footer });
+    view.summary = {
+      panel: state.panel,
+      turn: state.turn,
+      flow,
+      links: mergeLinks(plan?.links ?? [], state.panel.links),
+      footer: [state.title, `turn ${state.turn}`, state.time, spendText(state.spend)].filter(Boolean).join(" · "),
+    };
   }
-  writeFileSync(output, renderMarkdown(notice + body, prefix));
+  writeFileSync(output, JSON.stringify(view, null, 2) + "\n");
 } else {
   process.stderr.write("usage: compose.mjs plan|issues|previous|parse|compose ...\n");
   process.exit(2);
