@@ -189,6 +189,15 @@ test("前に見た要約が無ければ印を付けない", () => {
   assert.deepEqual(changes(null, viewOf({ now: "x", steps: [{ text: "a", state: "done" }] })), {});
 });
 
+test("STEP の状態が先頭に書かれていても読む", () => {
+  const panel = parse("NOW: x\nSTEP: 済 | 調べる\nSTEP: 今 | 直す\nSTEP: 出す | 未");
+  assert.deepEqual(panel.steps, [
+    { text: "調べる", state: "done" },
+    { text: "直す", state: "active" },
+    { text: "出す", state: "pending" },
+  ]);
+});
+
 test("NEXT は頼み方と理由に分け、最大 3 件にする", () => {
   const panel = parse([
     "NOW: 終えた",

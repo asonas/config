@@ -69,9 +69,11 @@ export function parse(text, before = EMPTY) {
     .slice(0, 3);
   const steps = values(text, "STEP")
     .map((value) => {
+      // 状態は末尾に書かせているが、要約役は「済 | 段」と先頭に書くこともある（実際に起きた）。
       const parts = split(value);
-      const state = STEP_STATE[parts.at(-1)];
-      return { text: (state ? parts.slice(0, -1) : parts).join(" | "), state: state ?? "pending" };
+      if (STEP_STATE[parts.at(-1)]) return { text: parts.slice(0, -1).join(" | "), state: STEP_STATE[parts.at(-1)] };
+      if (parts.length > 1 && STEP_STATE[parts[0]]) return { text: parts.slice(1).join(" | "), state: STEP_STATE[parts[0]] };
+      return { text: parts.join(" | "), state: "pending" };
     })
     .filter((one) => one.text !== "")
     .slice(0, 8);
