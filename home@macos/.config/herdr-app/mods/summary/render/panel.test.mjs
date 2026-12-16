@@ -1,7 +1,7 @@
 // node --test render/panel.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY, parse, previousLines, spendText, stepsList, toMarkdown } from "./panel.mjs";
+import { EMPTY, mergeLinks, parse, previousLines, spendText, statusLine, verifiedLinks } from "./panel.mjs";
 
 const REPLY = [
   "GOAL: アップロードに再試行を足す",
@@ -71,35 +71,72 @@ test("前回のパネルからは目的・方針・判断だけを渡し、読�
   assert.deepEqual(again.decisions, panel.decisions);
 });
 
-test("Markdown は決めることを目的のすぐ下に置き、推奨と AI の判断に印を付ける", () => {
-  const md = toMarkdown(parse(REPLY), { footer: "pane · turn 3 · 12:00" });
-  assert.ok(md.indexOf("## 決めること") < md.indexOf("## いま"));
-  assert.match(md, /- ★ 回数を設定で変えられるようにする/);
-  assert.match(md, /- \[AI\] 待ち時間は 200ms から倍にする/);
-  assert.match(md, /- 最大 3 回まで再試行する/);
-  assert.match(md, /---\npane · turn 3 · 12:00\n$/);
-});
-
-test("選択肢も判断も無ければ、その節と凡例を出さない", () => {
-  const md = toMarkdown(parse("GOAL: 目的\nNOW: いま"));
-  assert.doesNotMatch(md, /決めること|判断|AI/);
-});
-
-test("流れは番号付きリストにし、段ごとに状態の印を付ける", () => {
-  assert.equal(stepsList(parse(REPLY).steps), ["1. ✅ 再現する", "2. 🏃‍♂️ 再試行を実装する", "3. ⬜ PR を出す"].join("\n"));
-});
-
-test("子を持つ段は、その下に子を1段下げて番号を振り直す", () => {
-  const got = stepsList([
-    { text: "親", state: "active", children: [{ text: "子1", state: "done" }, { text: "子2", state: "blocked" }] },
-    { text: "次", state: "pending", children: [] },
-  ]);
-  assert.equal(got, ["1. 🏃‍♂️ 親", "   1. ✅ 子1", "   2. ⛔ 子2", "2. ⬜ 次"].join("\n"));
-});
-
 test("費用は取れた項目だけを出す", () => {
   assert.equal(spendText(null), "");
   assert.equal(spendText({ model: "haiku", input: 12345, output: 400, cost: 0.0123, total: 0.05, count: 4 }),
     "haiku 入力 12.3k 出力 400 $0.0123 累計 $0.0500（4回）");
   assert.equal(spendText({ model: "codex" }), "codex");
+});
+
+test("ASKED が「はい」で選択肢がある時だけ、質問して止まっているとみなす", () => {
+  assert.equal(parse("NOW: 返事待ち\nASKED: はい\nOPTION: A にする").asked, true);
+  // 選択肢が1つも無い質問は、パネルからは答えられないので「選択肢 0 件」と出さない。
+  assert.equal(parse("NOW: 返事待ち\nASKED: はい").asked, false);
+  assert.equal(parse("NOW: 返事待ち\nOPTION: A にする").asked, false);
+});
+
+test("WAIT は種類と中身に分け、種類が無ければ中身だけにする", () => {
+  assert.deepEqual(parse("NOW: 待ち\nWAIT: CI | PR #12 のテスト").wait, { kind: "CI", text: "PR #12 のテスト" });
+  assert.deepEqual(parse("NOW: 待ち\nWAIT: レビューの返事").wait, { kind: null, text: "レビューの返事" });
+  assert.equal(parse("NOW: 作業中").wait, null);
+});
+
+test("LINK は URL とラベルを分け、URL の無い行は捨てる", () => {
+  const got = parse("NOW: いま\nLINK: PR #12 再試行 | https://github.com/a/b/pull/12\nLINK: URL が無い行");
+  assert.deepEqual(got.links, [{ label: "PR #12 再試行", url: "https://github.com/a/b/pull/12" }]);
+});
+
+test("要約役が作った URL は、記録に出てこなければパネルに出さない", () => {
+  const links = [
+    { label: "本物", url: "https://github.com/a/b/pull/12" },
+    { label: "作り物", url: "https://github.com/a/b/pull/99" },
+    { label: "重複", url: "https://github.com/a/b/pull/12" },
+  ];
+  assert.deepEqual(verifiedLinks(links, "見て https://github.com/a/b/pull/12 を"), [links[0]]);
+});
+
+test("計画のリンクを先に置き、同じ URL は1つにまとめる", () => {
+  const got = mergeLinks(
+    [{ label: "計画の PR", url: "https://x/1", state: "merged" }],
+    [{ label: "要約の PR", url: "https://x/1", state: "open" }, { label: "Issue", url: "https://x/2" }],
+  );
+  assert.deepEqual(got, [
+    { label: "計画の PR", url: "https://x/1", state: "merged" },
+    { label: "Issue", url: "https://x/2", state: null },
+  ]);
+});
+
+const summaryOf = (turn, text) => ({ turn, panel: parse(text) });
+
+test("状態の行は、確認の画面と作業中をターミナルの状態から出す", () => {
+  assert.equal(statusLine({ status: "blocked", turn: 3 }).kind, "needs");
+  const working = statusLine({ status: "working", turn: 3, progress: { done: 2, total: 5 }, workingSubagents: 2 });
+  assert.deepEqual(working, { kind: "working", text: "作業中 · 2/5 · サブエージェント 2 件が作業中" });
+});
+
+test("選択肢で止まっている時は「あなた待ち」と件数を出す。ただし前のターンの要約なら出さない", () => {
+  const asked = summaryOf(3, "NOW: 返事待ち\nASKED: はい\nOPTION: A\nOPTION: B");
+  assert.deepEqual(statusLine({ status: "done", turn: 3, summary: asked }), { kind: "needs", text: "あなた待ち · 選択肢 2 件" });
+  assert.equal(statusLine({ status: "done", turn: 4, summary: asked }).kind, "idle");
+});
+
+test("親が止まっていてもサブエージェントが作業中なら、作業中として出す", () => {
+  assert.equal(statusLine({ status: "idle", turn: 1, workingSubagents: 1 }).kind, "working");
+});
+
+test("待っているものがあれば種類と中身を出し、相手がユーザーなら「あなたの番」にする", () => {
+  assert.deepEqual(statusLine({ status: "done", turn: 2, summary: summaryOf(2, "NOW: 待ち\nWAIT: CI | PR #12") }),
+    { kind: "waiting", text: "待機中 · CI: PR #12" });
+  assert.deepEqual(statusLine({ status: "done", turn: 2, summary: summaryOf(2, "NOW: 待ち\nWAIT: ユーザー | 方針の確認") }),
+    { kind: "needs", text: "あなたの番 · 方針の確認" });
 });
