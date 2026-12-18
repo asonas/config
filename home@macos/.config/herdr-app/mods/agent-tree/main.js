@@ -1,4 +1,6 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
+// Split with the Summary mod: this one lists every agent and shows each one's own Agent Board record;
+// Summary digests the focused pane. The CLI processes found here are shared as "agents.procs" for it.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -190,6 +192,7 @@ export default class Agents extends View {
     this.roots = new Map();
     this.procs = new Map();
     if (checking()) return;
+    setShared("agents.procs", {});
     cx.timer.every(5000, cx => this.pollBoard(cx));
     this.pollBoard(cx);
     cx.timer.every(30000, (cx) => cx.notify());
@@ -256,6 +259,17 @@ export default class Agents extends View {
         .child(div().size(7).rounded(4).bg(t[term.status.state] ?? t.dim))
         .child(div().flex_1().min_w(0).truncate().child(`${m.name || agent.title || address}${term.cwd ? ` · ${basename(term.cwd)}` : ""}`))
         .child(div().text_size(11).text_color(t.dim).child(m.stateWord || ""))
+        // The digest of the agent (what to decide, what it waits on, next steps) is the Summary mod's
+        // job; this dialog keeps the Agent Board record. The button moves to the pane and opens Summary.
+        .child(div().id("detail-summary").px(6).py(2).rounded(4).text_size(11).text_color(t.dim).cursor_pointer()
+          .hover(el => el.bg(t.hover).text_color(t.foreground)).tooltip("Focus the pane and open Summary")
+          .on_click(() => {
+            run("pane.focus", { terminal: address });
+            run("layout.select", { stack: "panel-body", child: "summary" });
+            run("layout.show", { id: "panel" });
+            closeOverlay(props().overlay);
+          })
+          .child("Summary"))
         .child(div().id("detail-close").p(3).cursor_pointer().on_click(() => closeOverlay(props().overlay)).child(svg("mods/workspace-chrome/x.svg").size(14).text_color(t.dim))))
       .child(v_flex().id("board-detail-scroll").flex_1().min_h(0).overflow_y_scrollbar()
         .when(Boolean(status), el => el.child(section()
@@ -332,6 +346,7 @@ export default class Agents extends View {
         this.procs = next;
         if (key !== this.procKey) {
           this.procKey = key;
+          this.publishProcs(next);
           cx.notify();
         }
       } catch {
@@ -340,6 +355,17 @@ export default class Agents extends View {
         this.polling = false;
       }
     });
+  }
+
+  // Shares the CLI processes found under each terminal ("agents.procs"), so the Summary mod can list a
+  // pane's `codex exec` / `claude -p` helpers without running ps itself. Written only when the list
+  // changes; init() clears it, because shared values persist across a restart.
+  publishProcs(next) {
+    const flat = (nodes, depth = 0) => nodes.flatMap((n) => [
+      { pid: n.proc.pid, label: cliLabel(n.cli), model: cliModel(n.cli), started: n.proc.started, args: n.proc.args.slice(0, 120), depth },
+      ...flat(n.children, depth + 1),
+    ]);
+    setShared("agents.procs", Object.fromEntries([...next].map(([address, nodes]) => [address, flat(nodes)])));
   }
 
   // An agent's CLI processes as rows with tree lines, like tree() does for hc terminals
