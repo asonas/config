@@ -147,6 +147,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/nvim" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/peco" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/qmd/index.yml" = { mode = "track", variants = [{ os = "linux" }, { os = "macos" }] }
+"~/.config/rex/init.lua" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rubocop" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/starship.toml" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/wezterm" = { mode = "track", variants = [{ os = "macos" }, { profile = "desktop" }] }
