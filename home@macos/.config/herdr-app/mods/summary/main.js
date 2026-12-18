@@ -7,7 +7,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, hc, run, commands, theme, focused, terminals, panes, home, checking, readTextFile, watchFolder, layout } from "herdr";
+import { agents, exec, hc, run, commands, theme, focused, terminals, panes, home, checking, readTextFile, watchFolder, layout, shared, openOverlay } from "herdr";
 import { changes, groupSteps, snapshot, statusLine } from "./render/panel.mjs";
 
 const APP = ".config/herdr-app";
@@ -19,6 +19,10 @@ const STATUS_WORD = { working: "作業中", blocked: "あなた待ち", done: "�
 // サブエージェントの状態。ペインを持たない子は done を報告しても親に報告して終わるだけなので、待機として扱う
 // （agent-tree の kidStatus と同じ読み方）。
 const kidStatus = (s) => (s === "error" ? "blocked" : s === "done" ? "idle" : s ?? "idle");
+const procAge = (ms) => {
+  const m = Math.floor(Math.max(0, ms) / 60000);
+  return m < 1 ? `${Math.floor(Math.max(0, ms) / 1000)}秒` : m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間`;
+};
 
 export default class Summary extends View {
   init(_props, cx) {
@@ -149,20 +153,25 @@ export default class Summary extends View {
   // ---- サブエージェント ----
 
   // hc で起動された子（parent が今のターミナル）を深さ優先で並べ、Claude Code の内部のサブエージェント
-  // （OSC 7501 の records）を続ける。どちらもターミナルから毎回読むので、要約を待たずに変わる。
+  // （OSC 7501 の records）、コマンドとして起動された CLI（codex exec、claude -p など）を続ける。
+  // 子と records はターミナルから毎回読む。CLI は ps を見ている agent-tree が共有する "agents.procs" を
+  // 読み、ここでは ps を走らせない（全ペインを見渡すのは agent-tree、今のペインの要約はこの Mod）。
   subagents(term, all) {
     const tree = (addr, depth) => all
       .filter((k) => k.parent === addr)
       .sort((a, b) => (a.state === "live" ? 0 : 1) - (b.state === "live" ? 0 : 1))
       .flatMap((k) => [{ kind: "terminal", depth, k }, ...tree(k.address, depth + 1)]);
     const records = Object.entries(term?.records ?? {}).map(([id, r]) => ({ kind: "record", depth: 0, id, r }));
-    return [...tree(term.address, 0), ...records];
+    const procs = (shared("agents.procs")?.[term.address] ?? []).map((p) => ({ kind: "proc", depth: p.depth ?? 0, p }));
+    return [...tree(term.address, 0), ...records, ...procs];
   }
 
+  // ペインを持つ子は agents() にも載り、そこでの状態（done を含む）を使う（agent-tree と同じ読み方）。
   subagentStatus(row) {
     if (row.kind === "record") return kidStatus(row.r.state);
+    if (row.kind === "proc") return "working";
     if (row.k.state && row.k.state !== "live") return "ended";
-    return kidStatus(row.k.status);
+    return this.listed?.get(row.k.address) ?? kidStatus(row.k.status);
   }
 
   // ---- 描画の部品 ----
@@ -332,15 +341,20 @@ export default class Summary extends View {
     return [this.heading(th, "サブエージェント", working ? `${working} 件が作業中` : `${rows.length} 件`),
       ...rows.map((row, i) => {
         const status = this.subagentStatus(row);
-        const name = row.kind === "record"
-          ? (row.r.title || row.r.app || row.id)
+        const name = row.kind === "record" ? (row.r.title || row.r.app || row.id)
+          : row.kind === "proc" ? row.p.label
           : (row.k.name || row.k.template || row.k.agent || row.k.program?.name || row.k.address);
-        const detail = row.kind === "record" ? row.r.msg : null;
+        const detail = row.kind === "record" ? row.r.msg
+          : row.kind === "proc" ? [row.p.model, `${procAge(Date.now() - row.p.started)} 前から`].filter(Boolean).join(" · ")
+          : null;
         const word = status === "ended" ? "終了" : STATUS_WORD[status] ?? status;
         const open = row.kind === "terminal" && status !== "ended";
+        // 自分のペインを持つ子はそこへ移り、持たない子は覗く（agent-tree と同じ）。
+        const own = open && this.listed?.has(row.k.address);
         return h_flex().id(`sub-${i}`).items_center().gap(8).pl(row.depth * s * 1.2 + 2).pr(4).py(3).rounded(6).text_size(s * 0.95)
-          .when(open, (el) => el.cursor_pointer().hover((st) => st.bg(th.hover)).tooltip("ペインを覗く")
-            .on_click(() => run("terminal.peek", { terminal: row.k.address })))
+          .when(open, (el) => el.cursor_pointer().hover((st) => st.bg(th.hover)).tooltip(own ? "ペインへ移る" : "ペインを覗く")
+            .on_click(() => run(own ? "pane.focus" : "terminal.peek", { terminal: row.k.address })))
+          .when(row.kind === "proc", (el) => el.tooltip(row.p.args))
           .child(this.dot(th, status === "ended" ? "idle" : status))
           .child(v_flex().flex_1().min_w(0)
             .child(div().truncate().text_color(status === "ended" ? th.dim : th.foreground).child(name))
@@ -458,13 +472,18 @@ export default class Summary extends View {
     const busy = this.current && this.running[this.current];
     const target = this.current ? this.target() : null;
     const shownTarget = target?.address === this.current ? target : null;
+    this.listed = new Map(agents().map((a) => [a.address, a.status]));
     const button = (id, label, tip, onClick) => div().id(id).flex_none().px(6).py(2).rounded(4).cursor_pointer()
       .text_color(th.dim).hover((s) => s.bg(th.hover).text_color(th.foreground)).tooltip(tip).on_click(onClick).child(label);
+    // エージェント自身が書いた記録（Agent Board のタスク、経過、事実）は agent-tree の詳細で見る。ここでは複製しない。
+    const recorded = shownTarget && this.listed.has(shownTarget.address);
     const head = h_flex().flex_none().h(32).px(10).gap(6).items_center().border_b(1).border_color(th.border).text_size(12)
       .child(div().flex_none().font_semibold().text_color(th.foreground).child("Summary"))
       .child(div().flex_1().min_w(0).truncate().text_color(th.dim).child(this.title ?? "Pane を選んでください"))
       .when(Boolean(this.error || busy), (el) => el.child(div().flex_none().text_size(11)
         .text_color(this.error ? th.ansi1 : th.accent).child(this.error ? `失敗: ${this.error}` : "要約中…")))
+      .when(Boolean(recorded), (el) => el.child(button("summary-detail", "記録", "エージェントの記録（Agent Board）を開く",
+        () => openOverlay({ mod: "agent-tree", kind: "dialog", width: 440, height: 640, props: { detail: shownTarget.address } }))))
       .child(button("summary-smaller", "A−", "文字を小さくする", (_e, cx) => this.resize(cx, -1)))
       .child(button("summary-larger", "A+", "文字を大きくする", (_e, cx) => this.resize(cx, 1)))
       .child(button("summary-refresh", "↻", "いまの Pane を要約し直す", (_e, cx) => {
