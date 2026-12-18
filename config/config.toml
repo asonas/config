@@ -142,6 +142,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/htop" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/hypr/bindings.lua" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.config/karabiner" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/mise/claude/shared.json" = { mode = "track" }
 "~/.config/mise/config.toml" = { mode = "track" }
 "~/.config/nvim" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/peco" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }

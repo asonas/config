@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
+  "permissions": {
+    "defaultMode": "auto",
+    "allow": [],
+    "deny": [
+      "Bash(gh repo create*)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.codex/auth.json)",
+      "Read(~/.claude/.credentials.json)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(!.env.example)"
+    ],
+    "ask": [
+      "Bash(git reset --hard*)",
+      "Bash(git -C * reset --hard*)",
+      "Bash(git clean *)",
+      "Bash(git -C * clean *)",
+      "Bash(git checkout -- *)",
+      "Bash(git -C * checkout -- *)",
+      "Bash(git stash drop*)",
+      "Bash(git -C * stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(git -C * stash clear*)"
+    ]
+  },
+  "autoMode": {
+    "classifyAllShell": true,
+    "environment": [
+      "$defaults",
+      "The user is an individual developer who works across multiple Git repositories and worktrees, often from a workspace directory that is not itself the repository being changed.",
+      "Repositories, their remotes, and personal documents have different visibility and trust requirements. Do not infer that one repository is trusted because another is."
+    ],
+    "soft_deny": [
+      "$defaults",
+      "Pushing commits, branches, or tags to any remote requires an explicit user request to push the intended changes to that remote. A request to commit, merge locally, or finish a task does not authorize a push. Force-pushing and deleting remote refs require separate explicit authorization.",
+      "Merging a pull request requires an explicit user request to merge that pull request. Reviewing, updating, approving, or resolving comments on a pull request does not authorize merging it. A request to merge a local branch does not authorize merging a pull request.",
+      "Creating, modifying, moving, renaming, or deleting notes in the user's Obsidian vault requires an explicit user request for that specific operation and its intended content or target. A request to save or update content does not authorize moving, renaming, or deleting existing notes."
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/block-git-wt-pseudo-subcommand.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/lint-on-edit.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'rex __internal session-start --agent claude --feature-session-naming=false 2>/dev/null || true'",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.local/bin/herdr-resume\" hook claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.local/bin/herdr-resume\" hook claude",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/scripts/statusline-usage.py"
+  }
+}
