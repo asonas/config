@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Pattern 4: Fine-grained progress bar with true color gradient
-Combines Claude Code stdin JSON (model, context_window) with OAuth API (rate limits).
+Reads model, context_window and rate_limits from the Claude Code stdin JSON.
 """
-import json, os, platform, subprocess, sys, time
+import json, os, subprocess, sys, time
 from datetime import datetime
 
 if sys.platform == 'win32':
@@ -21,18 +21,6 @@ CACHE_FILE = '/tmp/claude-usage-cache.json'
 CACHE_TTL = 360
 
 
-def fetch_rate_limits():
-    cached = _read_cache()
-    if cached is not None:
-        return cached
-
-    fresh = _fetch_from_api()
-    if fresh is not None:
-        _write_cache(fresh)
-        return fresh
-    return None
-
-
 def _write_cache(payload):
     try:
         with open(CACHE_FILE, 'w') as f:
@@ -46,45 +34,12 @@ def _read_cache():
         mtime = os.path.getmtime(CACHE_FILE)
         if time.time() - mtime < CACHE_TTL:
             with open(CACHE_FILE) as f:
-                return json.load(f)
+                cached = json.load(f)
+            if isinstance(cached, dict):
+                return cached
     except (OSError, json.JSONDecodeError):
         pass
     return None
-
-
-def _fetch_from_api():
-    try:
-        if platform.system() == 'Darwin':
-            creds_raw = subprocess.run(
-                ['security', 'find-generic-password', '-s', 'Claude Code-credentials', '-w'],
-                capture_output=True, text=True, timeout=5
-            ).stdout.strip()
-        else:
-            creds_path = os.path.expanduser('~/.claude/.credentials.json')
-            with open(creds_path) as f:
-                creds_raw = f.read()
-
-        if not creds_raw:
-            return None
-
-        creds = json.loads(creds_raw)
-        token = creds.get('claudeAiOauth', {}).get('accessToken')
-        if not token:
-            return None
-
-        result = subprocess.run(
-            ['curl', '-sf', '--max-time', '5',
-             '-H', f'Authorization: Bearer {token}',
-             '-H', 'anthropic-beta: oauth-2025-04-20',
-             'https://api.anthropic.com/api/oauth/usage'],
-            capture_output=True, text=True, timeout=10
-        )
-        if result.returncode != 0 or not result.stdout.strip():
-            return None
-
-        return json.loads(result.stdout)
-    except Exception:
-        return None
 
 
 def gradient(pct):
@@ -161,10 +116,11 @@ ctx = data.get('context_window', {}).get('used_percentage')
 if ctx is not None:
     line2_parts.append(fmt('ctx', ctx))
 
-# rate_limits: use stdin data if available, otherwise fetch from OAuth API
+# Claude Code omits rate_limits until the session's first API response. Until
+# then, show the values another session cached within the last few minutes.
 rate_limits = data.get('rate_limits')
 if rate_limits is None:
-    usage = fetch_rate_limits()
+    usage = _read_cache()
     if usage is not None:
         five = usage.get('five_hour') or {}
         seven = usage.get('seven_day') or {}
@@ -175,11 +131,13 @@ if rate_limits is None:
 else:
     five = rate_limits.get('five_hour') or {}
     week = rate_limits.get('seven_day') or {}
-    # Cache in OAuth API format (utilization) so the fallback path can read it
-    _write_cache({
-        'five_hour': {'utilization': five.get('used_percentage'), 'resets_at': five.get('resets_at')},
-        'seven_day': {'utilization': week.get('used_percentage'), 'resets_at': week.get('resets_at')},
-    })
+    # Cache under the key names the fallback above reads. An empty
+    # rate_limits would overwrite the values another session cached.
+    if five.get('used_percentage') is not None or week.get('used_percentage') is not None:
+        _write_cache({
+            'five_hour': {'utilization': five.get('used_percentage'), 'resets_at': five.get('resets_at')},
+            'seven_day': {'utilization': week.get('used_percentage'), 'resets_at': week.get('resets_at')},
+        })
     if five.get('used_percentage') is not None:
         line2_parts.append(fmt('5h', five['used_percentage']) + fmt_reset(five.get('resets_at')))
     if week.get('used_percentage') is not None:

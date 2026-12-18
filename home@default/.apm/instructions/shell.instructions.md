@@ -8,7 +8,6 @@ description: Shell execution rules for heredoc handling, alias bypass, pagers, a
 - .zshrc で `rm`, `cp`, `mv` に `-i`（インタラクティブモード）のエイリアスが設定されている
 - シェルでこれらのコマンドを実行する際は、エイリアスをバイパスするために `command rm`, `command cp`, `command mv` を使うこと（`\rm` でも可）
 - これにより、インタラクティブプロンプトでエージェントが停止する問題を防ぐ
-- `git log`, `git diff`, `git show` 等のページャが起動するコマンドは `git --no-pager` を付けて実行すること（`GIT_PAGER=cat` は環境変数設定で毎回Permission確認が発生するため使用しない）
 - `git merge` は `--no-edit` を付けてエディタの起動を防ぐこと
 - `git rebase -i`, `git tag -a`, `crontab -e` など `$EDITOR` を起動するコマンドは使わないこと
 - `npx` は `--yes` フラグを付けてインストール確認プロンプトを回避すること
