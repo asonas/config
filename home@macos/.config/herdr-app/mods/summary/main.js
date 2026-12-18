@@ -4,6 +4,8 @@
 //   状態の行（ターミナルの状態から毎回作る）→ 目的 → 決めること（押すとペインに送る）→ いま →
 //   待っているもの → 次の一手（押すとペインに送る）→ リンク → サブエージェント（ターミナルから毎回読む）→ 作業の流れ（状態ごと）→ 方針 → 判断
 // 要約の中身の組み立ては render/compose.mjs と render/panel.mjs。
+// 役割分担: 全ペインの一覧と、エージェントが自分で書いた記録（Agent Board）は agent-tree が持つ。
+// この Mod は今のペインの要約だけを持ち、記録は agent-tree の詳細を開いて見せる。
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";

@@ -1,4 +1,6 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
+// Split with the Summary mod: this one lists every agent and shows each one's own Agent Board record;
+// Summary digests the focused pane. The CLI processes found here are shared as "agents.procs" for it.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
