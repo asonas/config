@@ -148,25 +148,6 @@
       ]
     },
     {
-      "path": "home/.claude/settings.json",
-      "autosave": true,
-      "encrypt": false,
-      "variants": [
-        {
-          "os": [],
-          "profile": null,
-          "default": true
-        },
-        {
-          "os": [
-            "windows"
-          ],
-          "profile": null,
-          "default": false
-        }
-      ]
-    },
-    {
       "path": "home/.config/chromium-flags.conf",
       "autosave": true,
       "encrypt": false,

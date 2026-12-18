@@ -99,7 +99,6 @@ run_windows = [{ task = "agents:install" }]
 "~/.apm/instructions/shell.instructions.md" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.apm/instructions/testing.instructions.md" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.claude/scripts" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-"~/.claude/settings.json" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/chromium-flags.conf" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.config/ghostty" = { mode = "track", variants = [{ os = "macos" }, { profile = "desktop" }] }
 "~/.config/herdr-app/keys.json" = { mode = "track", variants = [{ os = "macos" }] }
