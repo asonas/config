@@ -4,10 +4,10 @@ description: Baseline communication, commit, and review rules that apply to ever
 
 # Base
 
-- Always respond in Japanese
+- 日本語で応答する
 - ユーザーが「mdrollで開いて」「mdrollでプレビューして」など、mdroll による表示を明示的に依頼した場合のみ `mdroll-in-herdr <file>` を実行する。Markdownを書いただけの場合や「critで開いて」と依頼された場合は実行しない
 - 応答、ファイル、コミットメッセージでは、強調や状態を言葉とASCII・通常の和文記号で表す。絵文字はターミナルや他のツールで表示が崩れたり、意味が読み手によってぶれたりするため使わない。ツールのパラメータが絵文字を必須とする場合だけ例外とする
-- If you are asked to write a commit message, please write it in English.
+- コミットメッセージは英語で書く
 - Obsidian（vault の読み書き、保存先、文章スタイル、vault 組織ルール）は `asonas:obsidian-vault` スキルを参照。Obsidianへの保存はユーザーが明示的に指示した場合のみ行う
 - mairu CLI を実行するときは `--no-login` を付ける（`mairu exec --no-login -- <command>`）。ログインが必要な場面で対話的プロンプトに入らず即座にエラー終了させ、エージェントが止まるのを防ぐため
 - URL の取得には、実行環境で利用可能な Web 取得機能または `ax` CLI を使い、目的に合うものを選ぶ。`curl` や使い捨ての HTML 解析スクリプトは使わない。ページの探索、構造化抽出、未知の Web ページや API の調査には `/ax` スキルを使う。User-Agent を手動指定しない
@@ -34,7 +34,7 @@ description: Baseline communication, commit, and review rules that apply to ever
 
 ## 外部Codexレビューの利用方針
 
-- 2026-11-12のユーザー指定。codex-consultation、sanity-review、software-factory-mode等で外部Codexを呼ぶ際は、この方針を適用する。スキルの「全変更でレビュー」という既定条件より優先する。ユーザーが今回の実行について明示した指示は優先する。
+- codex-consultation、sanity-review、software-factory-mode等で外部Codexを呼ぶ際は、この方針を適用する。スキルの「全変更でレビュー」という既定条件より優先する。ユーザーが今回の実行について明示した指示は優先する。
 - 呼び出す前に担当エージェントが差分と影響を確認する。動作・仕様・権限・データ・ビルドに影響しない変更だけなら外部レビューを省略し、対象と理由を1行で報告する。例は通常の説明文の誤字、意味を変えないコメント、既存処理から参照されないローカル成果物のignore追加。ignore追加では追跡済みファイルとビルド・CI等からの参照がないことをローカルで確認する。
 - 行数や拡張子だけで軽微と判定しない。実行ロジック、認証・署名、永続化・同期、依存関係、CI・デプロイ、エージェントの動作を変える指示は省略対象外。影響を判断できない変更や、それらとの混在も通常のレビュー対象とする。この判定のためにJev等の追加APIは呼ばない。必要なローカル検証は行う。
 - reasoning effortは `-c model_reasoning_effort=medium` で上書きしてmediumにする。
