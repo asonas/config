@@ -328,7 +328,7 @@ let signals = [SIGTERM,SIGINT].map { s -> DispatchSourceSignal in
     handler.resume()
     return handler
 }
-let token = DistributedNotificationCenter.default().addObserver(forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object:nil,queue:.main) { _ in inputChanged() }
+let inputSourceObserver = DistributedNotificationCenter.default().addObserver(forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object:nil,queue:.main) { _ in inputChanged() }
 // A session can become visible without any change in server layout.
 Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
     reconcile()
