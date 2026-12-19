@@ -148,6 +148,10 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/peco" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/qmd/index.yml" = { mode = "track", variants = [{ os = "linux" }, { os = "macos" }] }
 "~/.config/rex/init.lua" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/rex/ime/Router.swift" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/rex/ime/Tests.swift" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/rex/ime/main.swift" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/rex/ime/start.sh" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rubocop" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/starship.toml" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/wezterm" = { mode = "track", variants = [{ os = "macos" }, { profile = "desktop" }] }

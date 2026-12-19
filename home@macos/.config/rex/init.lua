@@ -60,10 +60,10 @@ rex.bind("ctrl+j>ctrl+i", "pane.focus_next")
 -- ctrl+j を 2 回押すと、ターミナルへ ctrl+j を 1 回送る。
 rex.bind("ctrl+j>ctrl+j", "pane.send_key", { key = "ctrl+j" })
 
--- Start once per Mac user. The helper exits if another instance holds its lock.
-local router = os.getenv("HOME") .. "/.local/bin/rex-input-source-router"
-local binary = io.open(router, "rb")
-if binary then
-  binary:close()
-  rex.exec.start({router, "https://nas-rex.tailbaac02.ts.net", "http://komachi.tailbaac02.ts.net:7297"}, {detach = true})
+-- Build the native IME helper on this Mac. Never sync its executable or state.
+local ime = os.getenv("HOME") .. "/.config/rex/ime/start.sh"
+local script = io.open(ime, "r")
+if script then
+  script:close()
+  rex.exec.start({"/bin/sh", ime}, {detach = true})
 end
