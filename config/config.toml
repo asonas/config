@@ -84,8 +84,18 @@ description = "Install pinned Herdr plugins"
 dir = "~"
 run = "ruby \"$HOME/bin/herdr-plugins-apply\""
 
+[tasks."rex:themes"]
+description = "Add the tracked Rex custom themes to this Mac's preferences"
+dir = "~"
+run = "ruby \"$HOME/bin/rex-themes\" apply"
+
+[tasks."rex:themes:export"]
+description = "Save this Mac's Rex custom themes to ~/.config/rex/themes.json"
+dir = "~"
+run = "ruby \"$HOME/bin/rex-themes\" export"
+
 [tasks.bootstrap]
-run = [{ task = "agents:install" }, { task = "herdr:plugins" }]
+run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "rex:themes" }]
 run_windows = [{ task = "agents:install" }]
 
 # Track authored sources only. Generated agent outputs and mixed-state
@@ -148,6 +158,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/peco" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/qmd/index.yml" = { mode = "track", variants = [{ os = "linux" }, { os = "macos" }] }
 "~/.config/rex/init.lua" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/rex/themes.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rex/ime/Router.swift" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rex/ime/Tests.swift" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rex/ime/main.swift" = { mode = "track", variants = [{ os = "macos" }] }
@@ -178,8 +189,43 @@ run_windows = [{ task = "agents:install" }]
 "~/bin/herdr-plugins-apply" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/bin/hw" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/bin/install_gist_skills" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
+"~/bin/rex-themes" = { mode = "track", variants = [{ os = "macos" }] }
 "~/bin/mdroll-in-herdr" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/bin/setup_workspace" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
+
+# Rex's app settings. Custom themes are binary data that defaults cannot
+# declare, so ~/bin/rex-themes syncs them from ~/.config/rex/themes.json.
+# Machine-local state (window frames, sync hosts, server and tailnet
+# settings, update checks) is left out. Restart Rex after an apply.
+[bootstrap.settings.macos.defaults."com.superlogical.rex"]
+RexAppUpdateChannel = "stable"
+"Workspace.activityGrouping" = "priority"
+"Workspace.appearance" = "dark"
+"Workspace.cursorShader" = "comet"
+"Workspace.cursorShadersEnabled" = true
+"Workspace.darkThemeID" = "custom-AC9588E9-3214-483D-8512-B32244B73266"
+"Workspace.inactivePaneFadeMode" = "both"
+"Workspace.interfaceStyle" = "blendTheme"
+"Workspace.launchKeyboardLayoutID" = "com.apple.keylayout.ABC"
+"Workspace.lightThemeID" = "alpine-milk"
+"Workspace.lightUsesExtendedThemePalette" = true
+"Workspace.notificationPosition" = "bottom-right"
+"Workspace.programActivitySoundVolume" = 1.0
+"Workspace.sidebarPosition" = "left"
+"Workspace.tabIconTintMode" = "off"
+"Workspace.tabsFillAvailableSpace" = true
+"Workspace.tabStyle" = "vertical"
+"Workspace.terminalBoldBrightColors" = "darkThemes"
+"Workspace.terminalCursorRounded" = true
+"Workspace.terminalCursorStyle" = "block"
+"Workspace.terminalFontName" = "SauceCodePro Nerd Font Mono"
+"Workspace.terminalFontPointSize" = 13.0
+"Workspace.terminalFontSmoothing" = true
+"Workspace.terminalImproveTextContrast" = false
+"Workspace.terminalSmoothCursorMovement" = true
+"Workspace.terminalSmoothScrolling" = false
+"Workspace.terminalUsesDisplayP3" = true
+"Workspace.usesStandardInactiveWindowPaneStyles" = true
 
 [history]
 exclude = ["~/.config/nvim/.netrwhist", "~/.config/nvim/lua/plugins/theme.lua", "~/.config/karabiner/automatic_backups/**"]

@@ -1,0 +1,69 @@
+#!/usr/bin/env ruby
+# Sync Rex's custom themes through ~/.config/rex/themes.json.
+#
+# Rex keeps them as JSON in the binary preference Workspace.customThemes,
+# which mise's [bootstrap.settings.macos.defaults] cannot write.
+#
+#   rex-themes export  write this Mac's themes to the tracked file
+#   rex-themes apply   add the tracked themes to this Mac's preference
+#
+# apply merges by theme id: the file wins for an id both sides have, and
+# themes that exist only on this Mac are kept. Quit Rex before applying,
+# or it may write its own copy back.
+require 'json'
+require 'open3'
+require 'rbconfig'
+
+DOMAIN = 'com.superlogical.rex'
+KEY = 'Workspace.customThemes'
+FILE = File.expand_path('~/.config/rex/themes.json')
+
+unless RbConfig::CONFIG['host_os'].include?('darwin')
+  puts 'Skipping Rex themes: not macOS'
+  exit
+end
+
+def run!(*cmd, stdin_data: nil)
+  out, err, status = Open3.capture3(*cmd, stdin_data: stdin_data.to_s, binmode: true)
+  abort "#{cmd.first} failed: #{err.strip}" unless status.success?
+  out
+end
+
+def current_themes
+  plist = run!('defaults', 'export', DOMAIN, '-')
+  out, _err, status = Open3.capture3('plutil', '-extract', KEY.gsub('.', '\.'), 'raw', '-o', '-', '-',
+                                     stdin_data: plist, binmode: true)
+  return [] unless status.success?
+
+  JSON.parse(out.unpack1('m'))
+end
+
+def sorted(themes)
+  themes.sort_by { |t| [t['createdAt'].to_f, t['id'].to_s] }
+end
+
+case ARGV.first
+when 'export'
+  themes = sorted(current_themes)
+  File.write(FILE, JSON.pretty_generate(themes) + "\n")
+  puts "Exported #{themes.size} Rex theme(s) to #{FILE}"
+when 'apply'
+  unless File.exist?(FILE)
+    puts "Skipping Rex themes: #{FILE} does not exist"
+    exit
+  end
+  tracked = JSON.parse(File.read(FILE))
+  local = current_themes
+  merged = local.to_h { |t| [t['id'], t] }
+  tracked.each { |t| merged[t['id']] = t }
+  merged = sorted(merged.values)
+  if merged == sorted(local)
+    puts 'Rex themes are up to date'
+    exit
+  end
+  hex = JSON.generate(merged).unpack1('H*')
+  run!('defaults', 'write', DOMAIN, KEY, '-data', hex)
+  puts "Wrote #{merged.size} Rex theme(s); restart Rex to load them"
+else
+  abort "usage: #{File.basename($PROGRAM_NAME)} export|apply"
+end

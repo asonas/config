@@ -813,6 +813,20 @@
       ]
     },
     {
+      "path": "home/.config/rex/themes.json",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [
+            "macos"
+          ],
+          "profile": null,
+          "default": false
+        }
+      ]
+    },
+    {
       "path": "home/.config/rubocop",
       "autosave": true,
       "encrypt": false,
@@ -1256,6 +1270,20 @@
         {
           "os": [
             "windows"
+          ],
+          "profile": null,
+          "default": false
+        }
+      ]
+    },
+    {
+      "path": "home/bin/rex-themes",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [
+            "macos"
           ],
           "profile": null,
           "default": false
