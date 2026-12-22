@@ -17,22 +17,24 @@ rex.bind("shift+f2", "session.rename")
 
 -- ctrl+1〜9 で N 番目のセッションへ移る。
 -- session.select は session_id を要求するので、一覧から引いて渡す。
+-- rex.client.perform は Remote Control が無効だと拒否されるため、queue で頼む。
 for i = 1, 9 do
-  rex.bind("ctrl+" .. i, function(ctx, ev)
-    local res, err = rex.session.list{}
-    if not res then
-      rex.log("warn", "session.list failed: " .. tostring(err))
-      return true
-    end
-    local s = res.sessions and res.sessions[i]
-    if s then
-      rex.client.perform{
-        action = "session.select",
-        args   = { session_id = s.session_id },
-      }
-    end
-    return true
-  end)
+  rex.action{
+    name  = "go_to_session_" .. i,
+    title = "Go to Session " .. i,
+    run   = function(ctx, args)
+      local res, err = rex.call("session.list")
+      if not res then
+        rex.log("warn", "session.list failed: " .. tostring(err))
+        return
+      end
+      local s = res.sessions and res.sessions[i]
+      if s then
+        rex.client.queue("session.select", { session_id = s.session_id })
+      end
+    end,
+  }
+  rex.bind("ctrl+" .. i, "go_to_session_" .. i)
 end
 
 -- タブ
@@ -59,6 +61,24 @@ rex.bind("ctrl+j>ctrl+s", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>ctrl+i", "pane.focus_next")
 -- ctrl+j を 2 回押すと、ターミナルへ ctrl+j を 1 回送る。
 rex.bind("ctrl+j>ctrl+j", "pane.send_key", { key = "ctrl+j" })
+
+-- tmux（~/.tmux.conf）から移した、2 打目が素のキーの割り当て
+rex.bind("ctrl+j>a", "pane.send_key", { key = "ctrl+j" })
+rex.bind("ctrl+j>c", "client.tab.new")
+rex.bind("ctrl+j>n", "client.tab.next")
+rex.bind("ctrl+j>shift+a", "client.tab.rename")
+rex.bind("ctrl+j>shift+\\", "pane.split", { direction = "down" })
+rex.bind("ctrl+j>s", "pane.split", { direction = "down" })
+rex.bind("ctrl+j>v", "pane.split", { direction = "right" })
+rex.bind("ctrl+j>h", "pane.focus", { direction = "left" })
+rex.bind("ctrl+j>j", "pane.focus", { direction = "down" })
+rex.bind("ctrl+j>k", "pane.focus", { direction = "up" })
+rex.bind("ctrl+j>l", "pane.focus", { direction = "right" })
+rex.bind("ctrl+j>m", "pane.resize", { amount = 10, direction = "left" })
+rex.bind("ctrl+j>/", "pane.resize", { amount = 10, direction = "right" })
+rex.bind("ctrl+j>,", "pane.resize", { amount = 10, direction = "down" })
+rex.bind("ctrl+j>.", "pane.resize", { amount = 10, direction = "up" })
+rex.bind("ctrl+j>r", "client.config.reload")
 
 -- Build the native IME helper on this Mac. Never sync its executable or state.
 local ime = os.getenv("HOME") .. "/.config/rex/ime/start.sh"
