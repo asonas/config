@@ -8,8 +8,6 @@ rex.bind("cmd+w", "client.tab.close")
 rex.bind("shift+cmd+w", "pane.close")
 
 -- セッション（Herdr の Space）
-rex.bind("shift+cmd+j", "session.next")
-rex.bind("shift+cmd+k", "session.previous")
 rex.bind("alt+cmd+]", "session.next")
 rex.bind("alt+cmd+[", "session.previous")
 rex.bind("shift+cmd+n", "session.new")
@@ -38,6 +36,8 @@ for i = 1, 9 do
 end
 
 -- タブ
+rex.bind("shift+cmd+j", "client.tab.next")
+rex.bind("shift+cmd+k", "client.tab.previous")
 rex.bind("f2", "client.tab.rename")
 
 -- 表示
