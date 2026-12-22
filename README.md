@@ -12,7 +12,7 @@ and verified here.
 - Edit the files used by applications directly in their normal locations.
 - Let mise save revisions automatically and synchronize them between machines.
 - Track only an explicit allowlist of human-authored configuration.
-- Rebuild generated agent configuration from APM sources instead of copying
+- Rebuild generated agent configuration from its sources instead of copying
   generated files between machines.
 - Bootstrap a new machine from declarations and source files without recreating
   the old symlink layout.
@@ -23,8 +23,8 @@ There are three kinds of state:
 
 | Kind | Examples | Owner |
 | --- | --- | --- |
-| Authored configuration | `~/.zshrc`, `~/.gitconfig`, `~/.apm/apm.yml`, APM instruction sources | mise history |
-| Derived configuration | installed APM skills, compiled agent instructions, dependency checkouts | APM |
+| Authored configuration | `~/.zshrc`, `~/.gitconfig`, agent instruction sources under `~/.apm/` | mise history |
+| Derived configuration | installed agent skills and plugins, compiled agent instructions | `~/bin/agent-skills` |
 | Runtime state | databases, sessions, logs, caches, credentials | the local application |
 
 The remote Git repository is a transport and history store for mise. Normal
@@ -68,7 +68,6 @@ The initial configuration should enumerate individual files. For example:
 [dotfiles]
 "~/.zshrc" = { mode = "track" }
 "~/.gitconfig" = { mode = "track" }
-"~/.apm/apm.yml" = { mode = "track" }
 "~/.apm/instructions/base.instructions.md" = { mode = "track" }
 
 [bootstrap.services.mise-history]
@@ -79,59 +78,41 @@ This is an illustrative subset, not the migration manifest. Add a path only
 after inspecting the live target and the complete candidate set that the entry
 would capture.
 
-## APM ownership
+## Agent rules and skills
 
-APM sources are authored configuration and belong in mise history:
+`~/bin/agent-skills` installs and updates rules and skills for Claude Code and
+Codex. It replaced APM. The instruction sources keep their original location
+under `~/.apm/`, so do not delete that directory even though APM is gone.
 
-- `~/.apm/apm.yml`
-- explicitly listed files under `~/.apm/instructions/`
-- any hand-authored local APM package selected during migration
+These sources are authored configuration and belong in mise history:
 
-APM outputs are derived and must be regenerated rather than tracked:
+- explicitly listed files under `~/.apm/instructions/`, shared by both agents
+- explicitly listed files under `~/.apm/codex-instructions/`, for Codex only
+- `~/bin/agent-skills`, which declares the plugins and third-party skills
+- `~/bin/install_gist_skills`, which installs the skills kept in Gists
 
-- `~/.apm/apm_modules/`
-- `~/.agents/skills/`
-- APM-managed entries under `~/.claude/` and `~/.codex/`
-- compiled `AGENTS.md` and `CLAUDE.md` files
-- generated agents, rules, commands, hooks, and skills
+These outputs are derived and must be regenerated rather than tracked:
 
-`apm.lock.yaml` is initially treated as machine-generated state, matching the
-current setup. Revisit that decision separately if reproducible dependency pins
-become more important than automatic updates and cross-machine conflict
-avoidance.
+- `~/.claude/rules/*.md`, one file per shared instruction source
+- `~/.codex/AGENTS.md`, compiled from both instruction directories
+- installed plugins and skills under `~/.claude/`, `~/.codex/`, and `~/.agents/`
 
-The `sorah-guides` dependency is pinned to `a68cd621cedb78dd6ba4ea1229556c2ee9c07d2b`.
-Its subsequent Sorbet skill additions contain invalid YAML frontmatter, which
-APM validates even when those skills are outside the selected set.
+Run the helper through its mise tasks:
 
-Apply the global APM configuration through the wrapper:
+| Task | Purpose |
+| --- | --- |
+| `mise run agents:install` | Retire what APM deployed, write rules, then install plugins and skills |
+| `mise run agents:update` | Update plugins and skills, then write rules |
+| `mise run agents:rules` | Write rules only |
 
-```sh
-mise run apm:apply
-```
+`agents:install` is safe to run repeatedly, including on a machine that still
+has APM-managed skills. It removes the old APM watcher services and the files
+listed in APM's deployment receipts, and keeps files edited since deployment.
 
-The wrapper installs user-scope dependencies for Claude, Cursor, and Codex. It
-compiles the handwritten instruction sources in an isolated temporary project,
-then atomically replaces the generated user instruction files.
-
-The bootstrap services separate dependency deployment from instruction
-compilation. `apm-watch` watches `~/.apm/apm.yml`, performs the full install at
-when the manifest changes.
-`apm-instructions-watch` watches `~/.apm/instructions/` and runs compilation
-only. Both watchers start with `--postpone`, so restarting bootstrap services
-does not redeploy skills. Run `mise run apm:apply` explicitly after restoring
-the tracked APM sources and before applying the watcher services. Both paths
-share `~/.apm/.auto-apply.lock`.
-
-This split prevents ordinary instruction edits from redeploying
-`~/.agents/skills/`. APM replaces a retained skill directory by removing and
-copying it, so unnecessary installs can otherwise race with an agent reading
-`SKILL.md`.
-
-The process-boundary fixture verifies that instruction-only events compile the
-expected global outputs without installing dependencies. Preserve post-install
-normalization as an explicit bootstrap step; do not copy generated output as a
-shortcut.
+The `agent-rules-watch` service watches both instruction directories and writes
+the rules again after a change, including edits synced from other machines. It
+starts with `--postpone`, so restarting it does not write the rules. It never
+installs or updates skills.
 
 ## Daily operation
 
@@ -186,11 +167,6 @@ Run the task directly after changing the pinned commit:
 mise run herdr:plugins
 ```
 
-The APM skill manifest is shared across platforms: `~/.apm/apm.yml` is
-tracked only in `home@default/.apm/apm.yml`. Windows uses the same dependency
-list; do not create a Windows variant for this file. Platform-specific helper
-commands and service overrides remain separate.
-
 ## Windows configuration
 
 Windows-specific snapshots are stored under `home@windows/`. Entries with a
@@ -202,8 +178,9 @@ The PowerShell project selector `e` is tracked in
 coreutils-generated integration outside the tracked file.
 
 Native Windows bootstrap skips Colima, the prebuilt mairu package, and Herdr
-plugins. Its APM helpers use Ruby and separate watcher logs. Put the absolute
-mise executable paths needed by Windows Scheduled Tasks in untracked
+plugins. It runs the same `~/bin/agent-skills` helper through Ruby, so the
+plugin and skill list has no Windows variant. Put the absolute mise executable
+paths needed by Windows Scheduled Tasks in untracked
 `~/.config/mise/config.local.toml` service overrides.
 
 ## Nastack
@@ -283,7 +260,7 @@ The intended new-machine flow is:
 2. Adopt the repository with `mise bootstrap --adopt <repository-url>`.
 3. Review the complete bootstrap dry run.
 4. Apply declared tools, packages, services, and tracked files.
-5. Install and compile APM from the restored source configuration.
+5. Run `mise run agents:install` to install agent rules, plugins, and skills.
 6. Verify the generated Claude, Codex, and shared skill locations.
 
 The exact commands and ordering will be finalized and tested during migration.
@@ -310,18 +287,15 @@ accounted for. Archive it only after a second-machine restore succeeds.
 - Repository design documented.
 - mise 2026.11.14 installed, with self-update enabled.
 - 24 legacy dotfile entries migrated from symlinks to regular live paths.
-- Eight APM source files migrated to regular live paths.
+- Agent instruction sources tracked at their live paths under `~/.apm/`.
 - 54 explicit entries covering 102 files tracked in mise history.
 - Neovim history and Karabiner automatic backups excluded from future captures.
 - The `mise-history` user service is running and automatic capture is active.
 - The public `asonas/config` repository is connected as the setup origin in
   sync mode: the history watcher publishes new checkpoints automatically.
-- Global APM install and compile were previewed but not applied. The install
-  preview would remove two skills installed by the separate Gist workflow, so
-  that workflow must be migrated before APM bootstrap can replace the old
-  installer.
+- APM replaced by `~/bin/agent-skills`, which also runs the Gist workflow.
 - GUI dotfiles use the `desktop` profile on Linux and are skipped by the
   `headless` profile used on the NAS. macOS-only files use OS variants.
 - The headless profile was adopted and verified on the NAS: tracked files were
-  restored as regular files, automatic history sync and APM watch are running,
-  and GUI-only paths are absent after initial-adoption cleanup.
+  restored as regular files, automatic history sync is running, and
+  GUI-only paths are absent after initial-adoption cleanup.
