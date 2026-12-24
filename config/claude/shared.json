@@ -64,6 +64,11 @@
           {
             "type": "command",
             "command": "~/.claude/scripts/block-git-wt-pseudo-subcommand.sh"
+          },
+          {
+            "type": "command",
+            "command": "~/.claude/scripts/block-heredoc-code.pl",
+            "timeout": 5
           }
         ]
       }
