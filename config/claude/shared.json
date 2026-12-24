@@ -10,6 +10,7 @@
     "allow": [],
     "deny": [
       "Bash(gh repo create*)",
+      "mcp__things__DeleteItems",
       "Read(~/.ssh/**)",
       "Read(~/.aws/**)",
       "Read(~/.codex/auth.json)",
