@@ -31,6 +31,16 @@
       "Bash(git -C * stash clear*)"
     ]
   },
+  "sandbox": {
+    "excludedCommands": [
+      "yarukoto *",
+      "~/.local/bin/yarukoto *",
+      "/Users/asonas/.local/bin/yarukoto *",
+      "muse-task *",
+      "~/.local/bin/muse-task *",
+      "/Users/asonas/.local/bin/muse-task *"
+    ]
+  },
   "autoMode": {
     "classifyAllShell": true,
     "environment": [
