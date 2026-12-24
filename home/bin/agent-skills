@@ -184,7 +184,10 @@ end
 # agent (Muse over SSH, other panes) can call them. The plugin cache path
 # changes with every update, so each wrapper looks it up when it runs and
 # keeps working after Claude updates the plugin in the background.
-PLUGIN_COMMANDS = { 'yarukoto' => 'skills/yarukoto/scripts/yarukoto' }.freeze
+PLUGIN_COMMANDS = {
+  'yarukoto' => 'skills/yarukoto/scripts/yarukoto',
+  'muse-task' => 'skills/herdr-lead/scripts/muse-task'
+}.freeze
 
 PLUGIN_COMMAND_TEMPLATE = <<~'SH'
   #!/bin/bash
