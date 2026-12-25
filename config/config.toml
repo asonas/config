@@ -154,16 +154,17 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/hypr/bindings.lua" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.config/karabiner" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/mise/claude/shared.json" = { mode = "track" }
+"~/.config/mise/codex/shared.toml" = { mode = "track" }
 "~/.config/mise/config.toml" = { mode = "track" }
 "~/.config/nvim" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/peco" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/qmd/index.yml" = { mode = "track", variants = [{ os = "linux" }, { os = "macos" }] }
-"~/.config/rex/init.lua" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/rex/themes.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rex/ime/Router.swift" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rex/ime/Tests.swift" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rex/ime/main.swift" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rex/ime/start.sh" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/rex/init.lua" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/rex/themes.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rubocop" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/starship.toml" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/wezterm" = { mode = "track", variants = [{ os = "macos" }, { profile = "desktop" }] }
@@ -190,8 +191,8 @@ run_windows = [{ task = "agents:install" }]
 "~/bin/herdr-plugins-apply" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/bin/hw" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/bin/install_gist_skills" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-"~/bin/rex-themes" = { mode = "track", variants = [{ os = "macos" }] }
 "~/bin/mdroll-in-herdr" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
+"~/bin/rex-themes" = { mode = "track", variants = [{ os = "macos" }] }
 "~/bin/setup_workspace" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 
 # Rex's app settings. Custom themes are binary data that defaults cannot

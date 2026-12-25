@@ -1,0 +1,6 @@
+# Codex settings shared by every machine. This file is public.
+# Leave out service_tier, models, project trust, hook hashes and absolute paths:
+# they belong to each machine's own ~/.codex/config.toml.
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+approvals_reviewer = "auto_review"
