@@ -171,6 +171,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.gemrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.gitconfig" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.gitignore" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
+"~/.hammerspoon/init.lua" = { mode = "track", variants = [{ profile = "work" }] }
 "~/.irbrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.local/bin/herdr-resume" = { mode = "track" }
 "~/.local/share/chromium-extensions/emacs-text-navigation" = { mode = "track", variants = [{ profile = "desktop" }] }

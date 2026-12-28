@@ -947,6 +947,18 @@
       ]
     },
     {
+      "path": "home/.hammerspoon/init.lua",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [],
+          "profile": "work",
+          "default": false
+        }
+      ]
+    },
+    {
       "path": "home/.irbrc",
       "autosave": true,
       "encrypt": false,
