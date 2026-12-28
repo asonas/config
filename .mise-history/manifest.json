@@ -141,6 +141,18 @@
       ]
     },
     {
+      "path": "home/.apm/instructions/work-meeting-briefs.instructions.md",
+      "autosave": true,
+      "encrypt": false,
+      "variants": [
+        {
+          "os": [],
+          "profile": "work",
+          "default": false
+        }
+      ]
+    },
+    {
       "path": "home/.claude/scripts",
       "autosave": true,
       "encrypt": false,
