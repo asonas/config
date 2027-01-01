@@ -63,6 +63,7 @@ end
 def replace_file(path, content)
   FileUtils.mkdir_p(File.dirname(path))
   Tempfile.create('.agent-skills-', File.dirname(path)) do |file|
+    file.binmode # bash on Windows cannot run CRLF.
     file.write(content)
     file.chmod(0o644)
     file.close
@@ -194,8 +195,8 @@ PLUGIN_COMMAND_TEMPLATE = <<~'SH'
   #!/bin/bash
   # Written by ~/bin/agent-skills. Runs %<name>s from the installed asonas plugin.
   set -euo pipefail
-  export PATH="$HOME/.local/share/mise/shims:$PATH"
-  dir="$(ruby -rjson -e 'e = JSON.parse(File.read(ARGV[0])).dig("plugins", ARGV[1], 0); puts e["installPath"] if e' \
+  export PATH="$HOME/.local/share/mise/shims:$HOME/AppData/Local/mise/shims:$PATH"
+  dir="$(ruby -rjson -e 'e = JSON.parse(File.read(ARGV[0])).dig("plugins", ARGV[1], 0); print e["installPath"] if e' \
     "$HOME/.claude/plugins/installed_plugins.json" '%<plugin>s' 2>/dev/null || true)"
   if [ -n "$dir" ]; then
     for script in %<scripts>s; do
@@ -207,8 +208,6 @@ PLUGIN_COMMAND_TEMPLATE = <<~'SH'
 SH
 
 def commands
-  return puts('Plugin commands are not written on Windows') if WINDOWS
-
   PLUGIN_COMMANDS.each do |name, scripts|
     path = File.join(HOME, '.local/bin', name)
     replace_file(path, format(PLUGIN_COMMAND_TEMPLATE, name: name, plugin: MARKETPLACE[:plugin], scripts: scripts.join(' ')))
