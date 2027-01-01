@@ -12,7 +12,7 @@ colima = { version = "latest", os = ["linux", "macos"] }
 "github:tokuhirom/mdroll" = "latest"
 aws-cli = { version = "latest", symlink_bins = "true" }
 codex = "latest"
-watchexec = "2.8.0"
+watchexec = "latest"
 claude = "latest"
 "npm:@tobilu/qmd" = "latest"
 "npm:pnpm" = "12.9.1"
@@ -21,8 +21,6 @@ mr-boxington = "latest"
 "github:moznion/cccc" = "latest"
 uv = "latest"
 cloudflare-cf = "latest"
-java = "corretto-21"
-"github:rorkai/App-Store-Connect-CLI" = { version = "latest", bin = "asc" }
 
 [settings]
 github_attestations = false
@@ -32,10 +30,6 @@ minimum_release_age_excludes = ["codex", "claude"]
 
 [settings.tool_update]
 global_auto = true
-
-[settings.history]
-# A Keychain lookup command in ~/.gitconfig, not a token value.
-allow_secret_values = ["!security find-internet-password -a asonas -s github.com -l 'ghi token' -w"]
 
 [bootstrap.services.mise-history]
 builtin = "history-watch"
@@ -54,6 +48,24 @@ description = "Upgrade mise tools, agent skills and rules"
 dir = "~"
 raw = true
 run = ["mise upgrade", { task = "agents:update" }]
+
+[tasks."tokeneconomizer:update"]
+description = "Update TokenEconomizer for Codex"
+# Reinstall the Codex plugin only when its Codex-facing files change: reinstalling replaces the
+# plugin cache and breaks hooks in running sessions (openai/codex#31383). The core Python package
+# is loaded from this checkout, so `git pull` alone updates it.
+run = '''
+set -e
+repo="$HOME/ghq/github.com/microsoft/TokenEconomizer"
+before=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" pull --ff-only
+if git -C "$repo" diff --quiet "$before" HEAD -- plugin/.codex-plugin plugin/hooks/codex-hooks.json plugin/scripts plugin/codex-skills; then
+  echo "TokenEconomizer: Codex plugin files unchanged, skipping codex plugin add"
+else
+  codex plugin add tokeneconomizer@tokeneconomizer
+  echo "TokenEconomizer: plugin reinstalled. Restart running Codex sessions."
+fi
+'''
 
 # Install also retires what APM deployed earlier, so it is safe to run on a
 # machine that still has APM-managed skills.
@@ -85,18 +97,26 @@ description = "Install pinned Herdr plugins"
 dir = "~"
 run = "ruby \"$HOME/bin/herdr-plugins-apply\""
 
-[tasks."rex:themes"]
-description = "Add the tracked Rex custom themes to this Mac's preferences"
+[tasks."herdr:mods"]
+description = "Install npm dependencies for the Herdr Summary mod renderer"
 dir = "~"
-run = "ruby \"$HOME/bin/rex-themes\" apply"
+run = 'd="$HOME/.config/herdr-app/mods/summary/render"; if [ -f "$d/package-lock.json" ]; then npm ci --prefix "$d" --no-audit --no-fund; else echo "Herdr Summary mod is not deployed; skipping"; fi'
 
-[tasks."rex:themes:export"]
-description = "Save this Mac's Rex custom themes to ~/.config/rex/themes.json"
+[bootstrap.repos]
+"~/ghq/github.com/asonas/nastack" = { url = "https://github.com/asonas/nastack.git" }
+
+[tasks."nastack:setup"]
+description = "Deploy nastack entry points and report missing Bot credentials"
 dir = "~"
-run = "ruby \"$HOME/bin/rex-themes\" export"
+run = 'uv run --no-project --python 3.13 python "$HOME/ghq/github.com/asonas/nastack/bootstrap.py"'
+
+[tasks."nastack:check"]
+description = "Check local nastack Bot configuration without accessing APIs"
+dir = "~"
+run = 'uv run --no-project --python 3.13 python "$HOME/ghq/github.com/asonas/nastack/bootstrap.py" --check'
 
 [tasks.bootstrap]
-run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "rex:themes" }]
+run = [{ task = "agents:install" }, { task = "herdr:plugins" }, { task = "herdr:mods" }, { task = "nastack:setup" }]
 run_windows = [{ task = "agents:install" }]
 
 # Track authored sources only. Generated agent outputs and mixed-state
@@ -109,27 +129,26 @@ run_windows = [{ task = "agents:install" }]
 "~/.apm/instructions/macos-containers.instructions.md" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.apm/instructions/shell.instructions.md" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.apm/instructions/testing.instructions.md" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-"~/.apm/instructions/work-meeting-briefs.instructions.md" = { mode = "track", variants = [{ profile = "work" }] }
 "~/.claude/scripts" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
+"~/.claude/settings.json" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/chromium-flags.conf" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.config/ghostty" = { mode = "track", variants = [{ os = "macos" }, { profile = "desktop" }] }
 "~/.config/herdr-app/keys.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/layouts/asonas.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/layouts/asonas.svg" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/agent-tree/board-rules.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/agent-tree/main.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/agent-tree/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/focus-attention/main.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/focus-attention/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/legacy-prefix/main.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/legacy-prefix/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/my-prs/check.svg" = { mode = "absent", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/my-prs/copy.svg" = { mode = "absent", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/my-prs/main.js" = { mode = "absent", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/my-prs/mod.json" = { mode = "absent", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/my-prs/refresh.svg" = { mode = "absent", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/my-prs/snooze.svg" = { mode = "absent", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/my-prs/unsnooze.svg" = { mode = "absent", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-prs/check.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-prs/copy.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-prs/main.js" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-prs/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-prs/refresh.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-prs/snooze.svg" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/my-prs/unsnooze.svg" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/my-tabs/main.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/my-tabs/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/my-tabs/win-close.svg" = { mode = "track", variants = [{ os = "macos" }] }
@@ -139,13 +158,11 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/herdr-app/mods/summary/main.js" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/render/compose.mjs" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/summary/render/panel.mjs" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/summary/render/panel.test.mjs" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/package-lock.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/package.json" = { mode = "track", variants = [{ os = "macos" }] }
+"~/.config/herdr-app/mods/summary/render/render-mermaid.mjs" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/summarize.sh" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/mods/summary/summary.svg" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/yarukoto/main.js" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/yarukoto/mod.json" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/herdr-app/mods/yarukoto/refresh.svg" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/settings.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr-app/themes/tokyo-night.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/herdr/attention-view/apply.py" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
@@ -154,27 +171,18 @@ run_windows = [{ task = "agents:install" }]
 "~/.config/htop" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/hypr/bindings.lua" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.config/karabiner" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/mise/claude/shared.json" = { mode = "track" }
-"~/.config/mise/codex/shared.toml" = { mode = "track" }
 "~/.config/mise/config.toml" = { mode = "track" }
+"~/.config/nastack/bootstrap.toml" = { mode = "track", variants = [{ os = "macos" }, { os = "linux" }] }
 "~/.config/nvim" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/peco" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/qmd/index.yml" = { mode = "track", variants = [{ os = "linux" }, { os = "macos" }] }
-"~/.config/rex/ime/Router.swift" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/rex/ime/Tests.swift" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/rex/ime/main.swift" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/rex/ime/start.sh" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/rex/init.lua" = { mode = "track", variants = [{ os = "macos" }] }
-"~/.config/rex/themes.json" = { mode = "track", variants = [{ os = "macos" }] }
 "~/.config/rubocop" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/starship.toml" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.config/wezterm" = { mode = "track", variants = [{ os = "macos" }, { profile = "desktop" }] }
 "~/.gemrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.gitconfig" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.gitignore" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-"~/.hammerspoon/init.lua" = { mode = "track", variants = [{ profile = "work" }] }
 "~/.irbrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-"~/.local/bin/herdr-resume" = { mode = "track" }
 "~/.local/share/chromium-extensions/emacs-text-navigation" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.psqlrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.skhdrc" = { mode = "track", variants = [{ os = "macos" }] }
@@ -194,42 +202,7 @@ run_windows = [{ task = "agents:install" }]
 "~/bin/hw" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/bin/install_gist_skills" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/bin/mdroll-in-herdr" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-"~/bin/rex-themes" = { mode = "track", variants = [{ os = "macos" }] }
 "~/bin/setup_workspace" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-
-# Rex's app settings. Custom themes are binary data that defaults cannot
-# declare, so ~/bin/rex-themes syncs them from ~/.config/rex/themes.json.
-# Machine-local state (window frames, sync hosts, server and tailnet
-# settings, update checks) is left out. Restart Rex after an apply.
-[bootstrap.settings.macos.defaults."com.superlogical.rex"]
-RexAppUpdateChannel = "stable"
-"Workspace.activityGrouping" = "priority"
-"Workspace.appearance" = "dark"
-"Workspace.cursorShader" = "comet"
-"Workspace.cursorShadersEnabled" = true
-"Workspace.darkThemeID" = "custom-AC9588E9-3214-483D-8512-B32244B73266"
-"Workspace.inactivePaneFadeMode" = "both"
-"Workspace.interfaceStyle" = "blendTheme"
-"Workspace.launchKeyboardLayoutID" = "com.apple.keylayout.ABC"
-"Workspace.lightThemeID" = "alpine-milk"
-"Workspace.lightUsesExtendedThemePalette" = true
-"Workspace.notificationPosition" = "bottom-right"
-"Workspace.programActivitySoundVolume" = 1.0
-"Workspace.sidebarPosition" = "left"
-"Workspace.tabIconTintMode" = "off"
-"Workspace.tabsFillAvailableSpace" = true
-"Workspace.tabStyle" = "vertical"
-"Workspace.terminalBoldBrightColors" = "darkThemes"
-"Workspace.terminalCursorRounded" = true
-"Workspace.terminalCursorStyle" = "block"
-"Workspace.terminalFontName" = "SauceCodePro Nerd Font Mono"
-"Workspace.terminalFontPointSize" = 13.0
-"Workspace.terminalFontSmoothing" = true
-"Workspace.terminalImproveTextContrast" = false
-"Workspace.terminalSmoothCursorMovement" = true
-"Workspace.terminalSmoothScrolling" = false
-"Workspace.terminalUsesDisplayP3" = true
-"Workspace.usesStandardInactiveWindowPaneStyles" = true
 
 [history]
 exclude = ["~/.config/nvim/.netrwhist", "~/.config/nvim/lua/plugins/theme.lua", "~/.config/karabiner/automatic_backups/**"]
