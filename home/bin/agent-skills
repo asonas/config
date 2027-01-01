@@ -1,7 +1,8 @@
 #!/usr/bin/env ruby
 # Installs and updates agent rules and skills for Claude Code and Codex.
 # Replaces APM: rules come from ~/.apm/instructions, self-authored skills
-# from the asonas plugin marketplace, third-party skills from `npx skills`,
+# from the asonas plugin marketplace, Obsidian's official skills from its
+# plugin marketplace, other third-party skills from `npx skills`,
 # and two writing skills straight from their author's Gists.
 require 'digest'
 require 'fileutils'
@@ -15,19 +16,25 @@ INSTRUCTIONS = File.join(HOME, '.apm/instructions')
 CODEX_INSTRUCTIONS = File.join(HOME, '.apm/codex-instructions')
 
 MARKETPLACE = { source: 'asonas/skills', name: 'asonas-skills', plugin: 'asonas@asonas-skills' }.freeze
+# Obsidian's official skills (Markdown, Bases, Canvas, CLI, Headless, Defuddle, Knap).
+# Vault-specific rules stay in the asonas plugin's obsidian-vault skill.
+OBSIDIAN_MARKETPLACE = { source: 'obsidianmd/obsidian-skills', name: 'obsidian-skills',
+                         plugin: 'obsidian@obsidian-skills' }.freeze
+# Matt Pocock's skills (https://www.aihero.dev/skills). Both agents update the
+# plugin by themselves. Claude gets it from Anthropic's official marketplace,
+# which has auto-update on by default; Codex gets it from the author's repository.
+MATTPOCOCK_MARKETPLACE = { source: 'mattpocock/skills', name: 'mattpocock', plugin: 'mattpocock-skills@mattpocock',
+                           claude: { source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official',
+                                     plugin: 'mattpocock-skills@claude-plugins-official' } }.freeze
+PLUGIN_MARKETPLACES = [MARKETPLACE, OBSIDIAN_MARKETPLACE, MATTPOCOCK_MARKETPLACE].freeze
+
+# Repositories once installed with `npx skills` and now installed as plugins.
+# Their old copies are removed so that no skill is listed twice.
+REPLACED_BY_PLUGIN = %w[mattpocock/skills].freeze
 
 # `npx skills add` arguments. Skills already provided by a Claude plugin
 # (statechart comes with pstack) are installed for Codex only.
 THIRD_PARTY = [
-  { repo: 'mattpocock/skills', agents: %w[claude-code codex],
-    skills: %w[ask-matt code-review codebase-design diagnosing-bugs domain-modeling grill-me grill-with-docs
-               grilling handoff implement implement-spec improve-codebase-architecture pr prototype research
-               retro setup-matt-pocock-skills tdd teach to-questionnaire to-spec to-tickets triage wait-what
-               wayfinder wizard writing-for-agents] },
-  { repo: 'emilkowalski/skills', agents: %w[claude-code codex],
-    skills: %w[animate animate-expo animation-performance animation-vocabulary apple-design ask-sonner break-ui
-               emil-design-eng find-animation-opportunities improve-animations mobile-native pick-ui-library
-               review-animations write-swift] },
   { repo: 'yusukebe/ax', agents: %w[claude-code codex], skills: %w[ax] },
   { repo: 'herdrdev/herdr-core', agents: %w[claude-code codex], skills: %w[herdr-core] },
   { repo: 'shibayu36/agent-skills', agents: %w[claude-code codex], skills: %w[core-message-writing] },
@@ -56,6 +63,7 @@ end
 def replace_file(path, content)
   FileUtils.mkdir_p(File.dirname(path))
   Tempfile.create('.agent-skills-', File.dirname(path)) do |file|
+    file.binmode # bash on Windows cannot run CRLF.
     file.write(content)
     file.chmod(0o644)
     file.close
@@ -134,25 +142,78 @@ def prune_empty_dirs(dir)
 end
 
 def plugins(update:)
+  PLUGIN_MARKETPLACES.each { |market| plugin(market, update: update) }
+  remove_replaced_skills
+end
+
+def remove_replaced_skills
+  lock = File.join(HOME, '.agents/.skill-lock.json')
+  return unless File.file?(lock)
+
+  skills = JSON.parse(File.read(lock)).fetch('skills', {})
+  names = skills.select { |_name, entry| REPLACED_BY_PLUGIN.include?(entry['source']) }.keys
+  return if names.empty?
+
+  run!('npx', '--yes', 'skills', 'remove', *names, '--global', '--yes', env: NPX_ENV)
+end
+
+# A marketplace's :claude entry overrides the source, name and plugin for Claude.
+def plugin(market, update:)
+  claude = market.fetch(:claude, market)
   claude_markets = capture('claude', 'plugin', 'marketplace', 'list')
-  run!('claude', 'plugin', 'marketplace', 'add', MARKETPLACE[:source]) unless claude_markets.include?(MARKETPLACE[:name])
-  if capture('claude', 'plugin', 'list').include?(MARKETPLACE[:plugin])
+  run!('claude', 'plugin', 'marketplace', 'add', claude[:source]) unless claude_markets.include?(claude[:name])
+  if capture('claude', 'plugin', 'list').include?(claude[:plugin])
     if update
-      run!('claude', 'plugin', 'marketplace', 'update', MARKETPLACE[:name])
-      run!('claude', 'plugin', 'update', MARKETPLACE[:plugin])
+      run!('claude', 'plugin', 'marketplace', 'update', claude[:name])
+      run!('claude', 'plugin', 'update', claude[:plugin])
     end
   else
-    run!('claude', 'plugin', 'install', MARKETPLACE[:plugin])
+    run!('claude', 'plugin', 'install', claude[:plugin])
   end
 
   codex_markets = capture('codex', 'plugin', 'marketplace', 'list')
-  if codex_markets.include?(MARKETPLACE[:name])
-    run!('codex', 'plugin', 'marketplace', 'upgrade', MARKETPLACE[:name]) if update
+  if codex_markets.include?(market[:name])
+    run!('codex', 'plugin', 'marketplace', 'upgrade', market[:name]) if update
   else
-    run!('codex', 'plugin', 'marketplace', 'add', MARKETPLACE[:source])
+    run!('codex', 'plugin', 'marketplace', 'add', market[:source])
   end
-  # Reinstalling is what refreshes the Codex plugin cache; its version stays 1.0.0.
-  run!('codex', 'plugin', 'add', MARKETPLACE[:plugin])
+  # Reinstalling is what refreshes the Codex plugin cache; the asonas plugin's version stays 1.0.0.
+  run!('codex', 'plugin', 'add', market[:plugin])
+end
+
+# Shell commands for scripts in the asonas plugin, so that shells outside an
+# agent (Muse over SSH, other panes) can call them. The plugin cache path
+# changes with every update, so each wrapper looks it up when it runs and
+# keeps working after Claude updates the plugin in the background.
+PLUGIN_COMMANDS = {
+  'yarukoto' => %w[skills/yarukoto/scripts/yarukoto],
+  # The wrapper and the Claude plugin can be updated independently.
+  'muse-task' => %w[skills/task-lead/scripts/muse-task skills/herdr-lead/scripts/muse-task]
+}.freeze
+
+PLUGIN_COMMAND_TEMPLATE = <<~'SH'
+  #!/bin/bash
+  # Written by ~/bin/agent-skills. Runs %<name>s from the installed asonas plugin.
+  set -euo pipefail
+  export PATH="$HOME/.local/share/mise/shims:$HOME/AppData/Local/mise/shims:$PATH"
+  dir="$(ruby -rjson -e 'e = JSON.parse(File.read(ARGV[0])).dig("plugins", ARGV[1], 0); print e["installPath"] if e' \
+    "$HOME/.claude/plugins/installed_plugins.json" '%<plugin>s' 2>/dev/null || true)"
+  if [ -n "$dir" ]; then
+    for script in %<scripts>s; do
+      if [ -x "$dir/$script" ]; then exec "$dir/$script" "$@"; fi
+    done
+  fi
+  echo "%<name>s: not found in the installed asonas plugin; run: mise run agents:update" >&2
+  exit 1
+SH
+
+def commands
+  PLUGIN_COMMANDS.each do |name, scripts|
+    path = File.join(HOME, '.local/bin', name)
+    replace_file(path, format(PLUGIN_COMMAND_TEMPLATE, name: name, plugin: MARKETPLACE[:plugin], scripts: scripts.join(' ')))
+    File.chmod(0o755, path)
+    puts "Command written: #{path}"
+  end
 end
 
 NPX_ENV = { 'DISABLE_TELEMETRY' => '1' }.freeze
@@ -177,17 +238,20 @@ when 'rules' then rules
 when 'retire' then retire
 when 'third-party' then third_party(only: ARGV.first)
 when 'gists' then gists
+when 'commands' then commands
 when 'install'
   retire
   rules
   plugins(update: false)
+  commands
   third_party
   gists
 when 'update'
   plugins(update: true)
+  commands
   run!('npx', '--yes', 'skills', 'update', '--global', '--yes', env: NPX_ENV)
   gists
   rules
 else
-  abort 'usage: agent-skills rules|retire|third-party [repo]|gists|install|update'
+  abort 'usage: agent-skills rules|retire|third-party [repo]|gists|commands|install|update'
 end
