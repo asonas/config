@@ -993,7 +993,15 @@
       "path": "home/.local/bin/herdr-resume",
       "autosave": true,
       "encrypt": false,
-      "variants": []
+      "variants": [
+        {
+          "os": [
+            "unix"
+          ],
+          "profile": null,
+          "default": false
+        }
+      ]
     },
     {
       "path": "home/.local/share/chromium-extensions/emacs-text-navigation",
