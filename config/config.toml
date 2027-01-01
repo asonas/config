@@ -174,7 +174,7 @@ run_windows = [{ task = "agents:install" }]
 "~/.gitignore" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.hammerspoon/init.lua" = { mode = "track", variants = [{ profile = "work" }] }
 "~/.irbrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
-"~/.local/bin/herdr-resume" = { mode = "track" }
+"~/.local/bin/herdr-resume" = { mode = "track", variants = [{ os = "unix" }] }
 "~/.local/share/chromium-extensions/emacs-text-navigation" = { mode = "track", variants = [{ profile = "desktop" }] }
 "~/.psqlrc" = { mode = "track", variants = [{ default = true }, { os = "windows" }] }
 "~/.skhdrc" = { mode = "track", variants = [{ os = "macos" }] }
